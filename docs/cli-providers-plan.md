@@ -1,173 +1,165 @@
-# Plan: Claude Code and Codex CLI as providers for the `ai` module
+# Plan: an AI sysadmin for the homelab, on Claude Code and Codex CLI
 
-Status: draft 1 (2026-11-29). Fork: Gogojka/labradoor-cli, upstream: ebjerk01/labradoor.
+Status: draft 2 (2026-11-29). Fork: Gogojka/labradoor-cli, upstream: ebjerk01/labradoor.
 
 ## Goal
 
-Run Labradoor's assistant on the owner's own Claude and ChatGPT subscriptions through the official CLIs
-(`claude`, `codex`), with no separately billed API calls, and grow it step by step into a remote ops console for the
-homelab: chat, Claude → Codex delegation, project work, and controlled infrastructure actions.
+Ask Labradoor "install n8n" and the agent provisions a guest on Proxmox, installs and configures the service,
+puts it behind DNS and the reverse proxy, verifies it works and reports back. The owner approves the plan and every
+sensitive step, from the phone if needed. It runs on the owner's Claude and ChatGPT subscriptions through the official
+CLIs, with no API billing.
+
+Everything else (Codex as a chat provider, project workspaces, images, triage on the subscription) comes after this
+works end to end.
 
 ## Hard rules
 
-1. **No API billing, no silent fallback.** A CLI provider never uses an API key. The connector strips
-   `ANTHROPIC_*`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `CLAUDE_CODE_USE_BEDROCK/VERTEX` from the child
-   environment and checks the auth mode on every run (Claude: `apiKeySource` in the stream-json `init` event must be
-   `none`; Codex: `-c forced_login_method=chatgpt`, plus `codex login status` at startup). Wrong mode → the turn fails
-   with a clear error. It never switches provider by itself.
-2. **The API provider stays** as an option (`provider = api`), unchanged, only used when the owner selects it.
-3. **Owner only** for CLI providers. A personal subscription is not shared with admins or guests (subscription
-   terms, and usage limits are per account). Admin/guest access keeps working only with `provider = api`.
-4. **The click stays the boundary.** Anything that changes state (module actions, ssh commands outside a read-only
-   allowlist, deploys) becomes a proposal the owner approves in the UI. Same model as today's `propose_action`.
-5. **Secrets stay out of Git.** CLI logins live in the connector's state dir (0700, its own user). Nothing new in the
-   repo holds hosts, keys or tokens; `.gitleaks.toml` already scans.
-6. **Small diff against upstream.** Changes stay inside `connectors/ai`, `modules/ai` and `docs/`; no gateway changes
-   unless unavoidable, so upstream merges stay easy.
+1. **No API billing, no silent fallback.** CLI runs get an environment without `ANTHROPIC_*`, `OPENAI_API_KEY`,
+   `OPENAI_BASE_URL`, `CODEX_API_KEY`, `CLAUDE_CODE_USE_BEDROCK/VERTEX`. Every run checks the auth mode (Claude:
+   `apiKeySource` in the stream-json `init` event is `none`; Codex: `-c forced_login_method=chatgpt` and `codex login
+   status`). Wrong mode → the turn fails with a clear error. The provider never switches by itself.
+2. **The API provider stays** (`provider = api`), unchanged, used only when the owner selects it.
+3. **Owner only** for the CLI provider and all ops tools (personal subscriptions; this agent changes infrastructure).
+4. **Policy lives in the tool server, not in the model.** The agent changes infrastructure only through lab's own
+   MCP tools, which check every call against what the owner approved. The CLI's own shell is off.
+5. **Secrets stay out of Git.** Proxmox token, agent SSH key and CLI logins live sealed in module config or in the
+   connector's state dir (0700, own user).
+6. **Small diff against upstream.** New files in `connectors/ai`, small edits to `connector.py`, `modules/ai`
+   manifest and UI, docs. No gateway changes unless unavoidable.
 
-## What exists (upstream)
+## What Labradoor already gives us
 
-- `connectors/ai/connector.py`: HTTP service on 127.0.0.1:8117. Conversations in SQLite, `Turn` objects with an
-  event list the browser polls (`/live`, ~3/s), cancel flag, `MAX_CHATS` semaphore, budget checks, triage + morning
-  summary jobs, proposals.
-- `connectors/ai/agent.py`: the Claude API tool loop (`Agent.run` → `_stream`). The client is injected (the tests use a
-  fake), so a second backend fits without touching the rest.
-- `executor()` in connector.py: the lab tools (`current_alerts`, `find_objects`, `list_routes`, `lab_get`,
-  `search_logs`, `drift_series`, `propose_action`). Reads go through the gateway's `/api/delegate` with the user's
-  15-minute token; results are wrapped as untrusted data.
-- UI (`modules/ai/ui`): chat, triage, usage ($), proposal cards, `ai` facet on objects.
-
-## What we take from `claude-projects/claude-codex/ask-codex.ps1`
-
-Patterns, not code (it is PowerShell/Windows; the bridge itself stays untouched):
-
-- Codex flags: `exec --json -c model_provider=openai -c forced_login_method=chatgpt -c sandbox_mode=<mode>
-  --skip-git-repo-check -C <dir>`; `exec resume <session-id> -` for threads; `--image` for attachments;
-  `exec review --base <marker>` for diff reviews.
-- Env scrubbing of API-key variables (rule 1).
-- Thread = stored session id + turn count; resume on the next call.
-- Timeout → kill the whole process tree; stdin written async, then closed.
-- Exchange log record (`id, title, kind, mode, dir, started, finished, seconds, status, prompt, answer, error, note`)
-  → becomes the "delegations" table and view.
+- `connectors/ai`: chat with history, polled live events (`/live`), cancel, concurrency cap, proposals, audit via the
+  gateway. `agent.Agent` is the API tool loop; the client is injected, so a CLI backend slots in beside it.
+- Read tools (`lab_get`, `find_objects`, `current_alerts`, `search_logs`, ...) that read every module as the owner.
+- Write routes the owner can already approve as proposals: Proxmox start/stop/snapshot/rollback/resize/config,
+  NPM proxy hosts, Technitium/Cloudflare DNS records, UniFi DHCP reservations.
+- Missing: **creating** a guest, and running commands **inside** one. That is the new part. (Upstream's new-service
+  wizard, port 8116, is private and not in the repo; the connector docs describe its pool-scoped Proxmox token,
+  which we copy.)
 
 ## Design
 
-### 1. Provider layer
+### 1. Claude Code as the provider
 
-New `connectors/ai/providers/`:
+`connectors/ai/providers/claude_cli.py` runs
+`claude -p --output-format stream-json --verbose --mcp-config <turn file> --strict-mcp-config --resume <session>`
+with built-in tools off except web reading (WebFetch/WebSearch, for install docs), lab's system prompt appended, and
+`--max-turns` as a ceiling. Its JSONL events map onto the existing `Turn` events, so the chat UI and polling stay.
+`providers/api.py` wraps today's `agent.Agent`. Module setting `provider = api | claude`.
 
-- `base.py`: `Provider.run_turn(conv, prompt, tools, on_event, cancelled, timeout) -> {stop, text, session_id, usage}`.
-- `api.py`: wraps today's `agent.Agent` (no behaviour change).
-- `claude_cli.py`: `claude -p --output-format stream-json --verbose --input-format text`
-  `--mcp-config <turn file> --strict-mcp-config`, built-in tools off, `--resume <session>` for follow-ups,
-  `--append-system-prompt` with lab's system text, `--max-turns` from `max_tool_calls`.
-- `codex_cli.py`: `codex exec --json ... -s read-only` with the lab MCP server set via `-c mcp_servers.lab...`,
-  `exec resume <session>` for follow-ups.
+Sessions: `conversations.cli_session` stores the CLI session id; follow-up turns resume it. `CLAUDE_CONFIG_DIR`
+points into the state dir. Timeouts: per-turn wall clock, own process group, SIGTERM then SIGKILL; `/stop` does the
+same. Usage limits: a limit error ends the turn with "limit reached, resets …"; no retry, no fallback. Tokens per turn
+go to the usage table instead of dollars.
 
-Each maps its JSONL events onto the existing `Turn` events (`text`, `note`, `tool_start`, `tool`, `tool_done`,
-`done`, `error`), so the UI's polling and rendering stay as they are. Module setting `provider`:
-`api | claude | codex` (default `api` upstream, `claude` in our install). `api_key` stops being required unless
-`provider = api`.
+### 2. Lab MCP server
 
-### 2. Lab tools over MCP
+`connectors/ai/lab_mcp.py`, stdio, stdlib only, spawned by the CLI. It forwards each call to the connector on
+loopback with a **per-turn secret** and holds no credentials itself. The connector runs the call in `executor()`.
+Tools:
 
-The CLIs run their own tool loop, so lab's tools are handed to them as an MCP server:
+| tool | does | approval |
+|---|---|---|
+| existing read tools | read modules as the owner | none |
+| `propose_action` | any module write route (DNS, proxy, start/stop …) | click per action (today's model) |
+| `plan_deployment` | submits a deployment plan (below) | the owner approves the whole plan |
+| `pve_create_guest` | creates the LXC/VM exactly as in the approved plan, in the agent's pool, tagged `agent` | covered by the plan |
+| `pve_guest` | start/stop/snapshot/rollback of **agent-owned** guests in an active deployment | covered by the plan; delete always asks |
+| `guest_exec` | ssh into an **agent-owned** guest as root, run a command, return output (capped, untrusted-wrapped) | covered by the plan |
+| `host_exec` | ssh into any other host (incl. Proxmox nodes) | read-only allowlist runs; anything else asks |
+| `http_check` | GET/TCP check from the agent host to a URL/port | none |
+| `ask_codex` | hands a task or review to Codex (phase 3) | none (read-only) |
 
-- `connectors/ai/lab_mcp.py`: stdio MCP server, stdlib only (initialize, tools/list, tools/call). The CLI spawns it.
-- It does not hold the delegation token. It forwards each call to the connector on loopback
-  (`POST /_mcp/call`) with a **per-turn secret** passed in its env; the connector looks up the running turn and calls
-  the existing `executor()`. The secret dies with the turn. Tool schemas come from `agent.TOOL_DEFS`, one source.
-- Net effect: same tools, same untrusted wrappers, same proposals, same audit "<user> via ai".
+### 3. Deployment plan = the approval unit
 
-### 3. Sessions, concurrency, timeouts, cancel, limits
+Clicking every `apt install` is useless; approving nothing is unsafe. So the agent first researches and writes a plan,
+and the owner approves that once:
 
-- **Sessions:** new column `conversations.cli_session` (+ `provider`). First turn stores the CLI's session id, later
-  turns resume it. The CLI's own transcript is a cache; lab's SQLite history stays the record shown in the UI. Switching
-  provider in an existing chat starts a fresh CLI session seeded with a short recap.
-- **Homes:** `CLAUDE_CONFIG_DIR` / `CODEX_HOME` point into the state dir, so logins and sessions survive restarts
-  and updates and are separate from any other user on the box.
-- **Concurrency:** per-provider semaphore (default 2 claude, 2 codex) inside the existing `MAX_CHATS`; the 409/429
-  behaviour stays.
-- **Timeouts:** per-turn wall clock (setting `cli_timeout`, default 600 s); child runs in its own process group,
-  timeout or cancel → SIGTERM, then SIGKILL after 5 s.
-- **Cancel:** existing `/stop` sets `turn.cancel`; the provider's reader loop sees it and kills the group.
-- **Usage limits:** no dollars on a subscription. Record tokens per turn (from the result/usage events), show
-  limit status where the CLI reports it (Codex rate-limit info in its events; Claude limit errors in the result).
-  A limit hit → turn error "usage limit reached, resets …"; no retry, no fallback. Usage page shows tokens and limit
-  hits instead of $ for CLI providers.
-- **Background jobs** (triage, morning summary) burn subscription usage: off by default for CLI providers, opt-in
-  with the existing daily max.
+```
+service: n8n            method: docker compose in a Debian 13 LXC
+guest:   lxc on pve1, pool agent, 2 cores / 2 GB / 16 GB on local-lvm, vmbr0 DHCP,
+         unprivileged, nesting=1 keyctl=1, hostname n8n, tags agent
+steps:   create guest · install docker · write compose (n8n + postgres) · start · snapshot "installed"
+expose:  DNS n8n.lab.example → guest IP (technitium) · NPM proxy host with LE cert
+verify:  http 200 on :5678 and https://n8n.lab.example, containers healthy
+undo:    stop + delete guest, remove DNS + proxy host
+```
 
-### 4. Claude → Codex delegation
+The card shows on the phone; **approve** stores the plan as an envelope. The tools then allow exactly that: one guest
+with those parameters, shell inside that guest, checks. The exposure steps (DNS, proxy) still go through
+`propose_action` so the owner sees each one, but the card can offer "approve all exposure steps" in one tap.
 
-- Lab MCP gets an `ask_codex` tool (only when provider = claude): `{title, prompt, mode: read|write, thread?, dir?}`.
-- The connector runs Codex like ask-codex.ps1 does (fresh or thread, read-only unless `write` and the dir is in the
-  workspace), logs an exchange row, streams Codex's events into the same turn as nested activity, returns Codex's
-  final message to Claude.
-- UI: a "delegations" tab listing exchanges (title, status, time, prompt, answer, note), the web version of
-  `viewer.html`.
-- `mode: write` and reviews come with the workspace (phase 3).
+Always asks, plan or not: deleting or destroying anything, touching guests the agent didn't create, Proxmox host
+shell, firewall and port-forward changes, anything that exposes a service to the internet (Cloudflare, port forwards),
+rollbacks, and anything outside the approved plan.
 
-### 5. Workspace: projects, files, terminal (phase 3)
+Approvals don't block a tool call. The tool answers "waiting for approval #12" and the turn ends; the owner's click
+starts a resumed turn ("approval #12 granted/denied"). This works when the owner approves hours later from the phone.
 
-- A workspace dir (`/srv/lab-work/<project>`) with git checkouts. Claude Code gets its built-in file and shell tools
-  **only inside the workspace**; Codex runs `workspace-write` there.
-- Approvals for Claude via `--permission-prompt-tool mcp__lab__approve`: the tool creates a pending approval card in
-  the chat and blocks until the owner clicks allow/deny (or the turn times out). Read/edit in the workspace can be
-  pre-allowed; shell commands go through the card unless on an allowlist.
-- Codex `exec` has no interactive approvals: it runs sandboxed (`workspace-write`, no network) or not at all.
-- Agents run as a separate OS user (`lab-agent`) that owns only the workspace and the CLI homes, not the connector's
-  SQLite or the gateway.
+A `deployments` table records each one (plan, guest id, IP, status, steps done, verify results, undo list) and shows
+in the UI as the service's history. The agent writes the service's own first-login details into the guest
+(`/root/README-agent.md`), not into lab's database or the chat.
 
-### 6. Infrastructure access (phase 3)
+### 4. Proxmox and SSH credentials
 
-- **Proxmox and other modules:** already covered: reads via `lab_get`, writes via `propose_action` → click. No change.
-- **SSH:** a `lab_ssh` MCP tool, not raw ssh in the agent's shell. Hosts and keys configured in the module
-  (sealed like other secrets). Commands matching a per-host read-only allowlist (`systemctl status`, `journalctl`,
-  `df`, `ip a` …) run directly; everything else becomes an approval card showing host + exact command. Output wrapped
-  as untrusted. On the target: a dedicated `labagent` user with sudo limited by sudoers, key restricted by `from=`.
-- Every run logged in lab's audit (`<owner> via ai ssh <host>: <command>`).
+- **Proxmox:** a token for user `labagent@pve` whose rights are `PVEVMAdmin` on pool `agent` only, plus
+  `Datastore.AllocateSpace`/`AllocateTemplate` on the chosen storage and `SDN.Use` on the bridge. It can create and
+  manage guests in its pool and nothing else. Reads of the rest of the cluster keep going through the proxmox module
+  as the owner. Stored sealed in the `ai` module config (`uses`-style own credential, as the connector docs describe).
+- **SSH into new guests:** an agent keypair generated on the VM; the public key goes in at `pve_create_guest`
+  (`ssh-public-keys`). `guest_exec` only connects to IPs of agent-owned guests from the deployments table, with
+  host-key pinning on first contact.
+- **Other hosts (`host_exec`):** per-host user `labagent` with sudo limited by sudoers, key restricted by `from=`.
+  Read-only allowlist (`systemctl status`, `journalctl`, `df`, `free`, `ip a`, `docker ps` …) runs directly.
+- Every tool call is audited (`<owner> via ai: guest_exec n8n: docker compose up -d`).
 
-### 7. Images
+### 5. Codex
 
-- Codex can generate images; expose through `ask_codex` with an `images` output dir; files land in the state dir,
-  served by a new GET route and shown inline in the chat. Image attachments from the browser → `--image`
-  (Codex) / file path in the prompt (Claude). Phase 4.
+Phase 3: `ask_codex` lets Claude hand Codex a second opinion on a deployment plan before it goes to the owner, or a
+read-only investigation, run like `ask-codex.ps1` (ChatGPT login, `read-only` sandbox, thread = stored session id,
+timeout kills the process group), logged as an exchange and shown in a "delegations" list. Codex never gets the ops
+tools.
 
-### 8. Deployment and remote access
+### 6. Where it runs, remote access
 
-- Upstream installs into a 512 MB unprivileged LXC. The CLIs need more (RAM, disk for sessions and checkouts) and
-  phase 3 needs real isolation, so the target is a **dedicated Debian 13 VM** (2 cores, 4 GB, 32 GB), with
-  Labradoor installed inside it. Open: whether install.sh can target an existing VM or we add a small
-  `--in-place` path.
-- CLI install pinned by version in our install step (`claude` native binary, `codex` standalone), updated on purpose,
-  not automatically.
-- Login on the VM once over ssh: `claude setup-token` / `claude login`, `codex login --device-auth`. Labradoor shows
-  login state and the command to run; it never handles the login itself.
-- Remote access from phone/other PCs: through a VPN (Tailscale or WireGuard on the VM/router) to Labradoor's normal
-  login + 2FA; not exposed to the internet. The existing reverse-proxy docs apply if that changes.
+- A **dedicated Debian 13 VM** (2 cores, 4 GB, 32 GB) with Labradoor installed inside it (upstream installs to a
+  512 MB LXC; the CLIs and SSH sessions need more, and the agent's credentials deserve a VM boundary). Open question:
+  install.sh into an existing VM, or a small `--in-place` path.
+- The VM must reach the Proxmox API and the guest network (SSH to new guests).
+- CLIs pinned by version, updated on purpose. Login once over ssh (`claude setup-token` or `claude login`;
+  `codex login --device-auth`); Labradoor shows the login state and the command, never handles logins itself.
+- Phone and other PCs: VPN (Tailscale or WireGuard) to Labradoor's normal login + 2FA. Not exposed to the internet.
 
 ## Phases
 
 | | what | done when |
 |---|---|---|
-| 0 | spike on the VM: both CLIs logged in by subscription; record stream-json / `--json` samples; confirm `apiKeySource`, MCP config flags, `--permission-prompt-tool`, limit-error shapes, Codex rate-limit events | samples saved as test fixtures; every "confirm" in this plan answered |
-| 1 | provider layer + `claude` provider + lab MCP; owner-only chat with existing tools and proposals | chat works on the subscription; API provider untouched; tests with fake CLI binaries |
-| 2 | `codex` provider + `ask_codex` + delegations view | Claude delegates a read-only task, the exchange shows in lab |
-| 3 | workspace, approval cards, `lab_ssh`, `lab-agent` user | an approved command runs on a test host; a denied one doesn't |
-| 4 | VM install path, VPN access, usage page, images | used from the phone |
+| 0 | VM with Labradoor; both CLIs logged in by subscription; record stream-json samples (init, tool calls, limits, errors); Proxmox pool `agent` + pool-scoped token proven able to create an LXC | samples saved as test fixtures; token can create in the pool and nothing outside it |
+| 1 | `claude` provider + lab MCP with the existing read tools and `propose_action` | owner chats on the subscription, reads the lab, approves a proposal; API provider unchanged |
+| 2 | `plan_deployment`, approval cards + resumed turns, `pve_create_guest`, `pve_guest`, `guest_exec`, `http_check`, deployments table | "install n8n" on a test node: plan → approve → guest up → service answers on its port |
+| 3 | exposure (DNS + NPM via proposals), verify over the domain, undo flow, `host_exec`, `ask_codex` plan review, limits on the usage page | n8n reachable at its domain; "remove n8n" cleans up everything after one approval |
+| 4 | phone access over VPN, polish | a service deployed and approved from the phone |
+| later | Codex as chat provider, project workspaces, images, triage/summary on the subscription | — |
 
-Each phase: Claude builds, Codex reviews the diff (`ask-codex.ps1 -Review`), owner tries it.
+Each phase: Claude builds, Codex reviews the diff (`ask-codex.ps1 -Review`), the owner tries it.
+
+## What we take from `claude-projects/claude-codex/ask-codex.ps1`
+
+Patterns, not code; the bridge stays untouched: Codex flags (`-c forced_login_method=chatgpt`, sandbox mode,
+`exec resume <id>`), env scrubbing, thread = stored session id, timeout kills the process tree, the exchange record
+shape for the delegations list.
 
 ## Upstream sync
 
-`git fetch upstream && git merge upstream/main` on a schedule we choose; our changes are additive files plus small
-edits in `connector.py`, `manifest.json` and the UI, so conflicts stay small. Upstream push is disabled locally.
+`git fetch upstream && git merge upstream/main` when we choose; our changes are mostly new files, so conflicts stay
+small. Upstream push is disabled locally.
 
 ## To confirm in phase 0
 
-- Claude: flag to switch off built-in tools in `-p` mode; `apiKeySource` value under OAuth/setup-token; how usage
-  limits appear in stream-json; `--permission-prompt-tool` contract.
-- Codex: MCP servers via `-c` vs `config.toml` in `CODEX_HOME`; rate-limit fields in `--json` events; whether
-  read-only sandbox on Linux blocks network; `--device-auth` login.
+- Claude: how to switch built-in tools off but keep WebFetch/WebSearch in `-p` mode; `apiKeySource` under
+  OAuth/setup-token; how limit errors look in stream-json; MCP tool timeout.
+- Proxmox: exact privileges a pool-scoped token needs to create an LXC on PVE 8/9 (storage, bridge/SDN, templates);
+  whether nesting/keyctl for Docker-in-LXC needs root@pam (if so: VM per service, or a privileged step that asks).
+- Codex: rate-limit info in `--json` events; `--device-auth` login on a headless VM.
 - Subscription terms for running the CLIs headless on a home server for one person.
