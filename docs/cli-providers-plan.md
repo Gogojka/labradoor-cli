@@ -1,6 +1,6 @@
 # Plan: an AI sysadmin for the homelab, on Claude Code and Codex CLI
 
-Status: draft 2 (2026-11-29). Fork: Gogojka/labradoor-cli, upstream: ebjerk01/labradoor.
+Status: draft 3 (2026-11-29, Codex review applied). Fork: Gogojka/labradoor-cli, upstream: ebjerk01/labradoor.
 
 ## Goal
 
@@ -67,8 +67,8 @@ Tools:
 | `pve_create_guest` | creates the LXC/VM exactly as in the approved plan, in the agent's pool, tagged `agent` | covered by the plan |
 | `pve_guest` | start/stop/snapshot/rollback of **agent-owned** guests in an active deployment | covered by the plan; delete always asks |
 | `guest_exec` | ssh into an **agent-owned** guest as root, run a command, return output (capped, untrusted-wrapped) | covered by the plan |
-| `host_exec` | ssh into any other host (incl. Proxmox nodes) | read-only allowlist runs; anything else asks |
-| `http_check` | GET/TCP check from the agent host to a URL/port | none |
+| `http_check` | status-only GET/TCP check of the **deployment's own** guest IP, ports and domain; redirects re-checked; no loopback, link-local or management ranges; no bodies returned | none |
+| `host_exec` (later) | fixed diagnostic operations on other hosts: typed argv, no shell, fixed paths, `PAGER=cat`, exact sudoers entries, time/output caps | read-only ops run; anything else asks |
 | `ask_codex` | hands a task or review to Codex (phase 3) | none (read-only) |
 
 ### 3. Deployment plan = the approval unit
@@ -94,6 +94,16 @@ Always asks, plan or not: deleting or destroying anything, touching guests the a
 shell, firewall and port-forward changes, anything that exposes a service to the internet (Cloudflare, port forwards),
 rollbacks, and anything outside the approved plan.
 
+Root inside the new guest is broad on purpose (installs vary too much to pin every command), so the guest itself is
+the fence: agent guests get a Proxmox firewall profile (outbound internet + DNS, inbound only from the reverse proxy
+and the agent VM, nothing to the management network or other guests). Every `guest_exec` is logged. Web pages and
+tool output are data: the system prompt says so, and the tools enforce the envelope whatever the model was told.
+
+An approval is a record, not a flag: plan hash and version, owner, conversation/deployment, the exact capabilities
+granted (VMID, guest params, exposure steps), expiry, and consumed/revoked state. The connector re-checks it on every
+tool call; the per-turn MCP secret only proves the call comes from this turn's CLI, never the owner's intent. A
+changed plan needs a new approval.
+
 Approvals don't block a tool call. The tool answers "waiting for approval #12" and the turn ends; the owner's click
 starts a resumed turn ("approval #12 granted/denied"). This works when the owner approves hours later from the phone.
 
@@ -108,10 +118,12 @@ in the UI as the service's history. The agent writes the service's own first-log
   manage guests in its pool and nothing else. Reads of the rest of the cluster keep going through the proxmox module
   as the owner. Stored sealed in the `ai` module config (`uses`-style own credential, as the connector docs describe).
 - **SSH into new guests:** an agent keypair generated on the VM; the public key goes in at `pve_create_guest`
-  (`ssh-public-keys`). `guest_exec` only connects to IPs of agent-owned guests from the deployments table, with
-  host-key pinning on first contact.
-- **Other hosts (`host_exec`):** per-host user `labagent` with sudo limited by sudoers, key restricted by `from=`.
-  Read-only allowlist (`systemctl status`, `journalctl`, `df`, `free`, `ip a`, `docker ps` …) runs directly.
+  (`ssh-public-keys`). The deployment is bound to VMID, MAC (`hwaddr`) and pool. `guest_exec` takes the IP from the
+  Proxmox API's view of that VMID (`/lxc/<id>/interfaces`), never from DHCP; on first contact it checks the
+  endpoint's MAC matches the VMID's config, then pins the host key. Residual risk (a spoofed IP before the pin) is
+  accepted for a home LAN; phase 0 checks the MAC test works.
+- **Other hosts (`host_exec`, after phase 3):** per-host user `labagent`, key restricted by `from=`, sudoers listing
+  exact commands; the tool offers typed operations (service status, journal for a unit, disk usage …), not a shell.
 - Every tool call is audited (`<owner> via ai: guest_exec n8n: docker compose up -d`).
 
 ### 5. Codex
@@ -135,11 +147,12 @@ tools.
 
 | | what | done when |
 |---|---|---|
-| 0 | VM with Labradoor; both CLIs logged in by subscription; record stream-json samples (init, tool calls, limits, errors); Proxmox pool `agent` + pool-scoped token proven able to create an LXC | samples saved as test fixtures; token can create in the pool and nothing outside it |
-| 1 | `claude` provider + lab MCP with the existing read tools and `propose_action` | owner chats on the subscription, reads the lab, approves a proposal; API provider unchanged |
-| 2 | `plan_deployment`, approval cards + resumed turns, `pve_create_guest`, `pve_guest`, `guest_exec`, `http_check`, deployments table | "install n8n" on a test node: plan → approve → guest up → service answers on its port |
-| 3 | exposure (DNS + NPM via proposals), verify over the domain, undo flow, `host_exec`, `ask_codex` plan review, limits on the usage page | n8n reachable at its domain; "remove n8n" cleans up everything after one approval |
-| 4 | phone access over VPN, polish | a service deployed and approved from the phone |
+| 0a | agent VM, both CLIs logged in by subscription, `spike.sh` (no Proxmox changes) | CLI event samples saved as fixtures; auth source, MCP, resume, timeout, cancel answered |
+| 0b | Proxmox pool `agent` + token, `pve-token-test.sh` (creates and deletes one test CT) | token creates in the pool and nothing outside it; nesting/keyctl answer; MAC check works |
+| 1 | `claude` provider + lab MCP with the existing read tools and `propose_action`; approval records + checks, prompt-injection tests | owner chats on the subscription, reads the lab, approves a proposal; API provider unchanged |
+| 2 | `plan_deployment`, approval cards + resumed turns, `pve_create_guest`, `pve_guest`, guest firewall profile, `guest_exec`, `http_check`, deployments table | "install n8n" on a test node: plan → approve → guest up → service answers on its port |
+| 3 | exposure (DNS + NPM via proposals), verify over the domain, undo flow, `ask_codex` plan review, limits on the usage page | n8n reachable at its domain; "remove n8n" cleans up everything after one approval |
+| 4 | phone access over VPN, `host_exec`, polish | a service deployed and approved from the phone |
 | later | Codex as chat provider, project workspaces, images, triage/summary on the subscription | — |
 
 Each phase: Claude builds, Codex reviews the diff (`ask-codex.ps1 -Review`), the owner tries it.
@@ -162,4 +175,9 @@ small. Upstream push is disabled locally.
 - Proxmox: exact privileges a pool-scoped token needs to create an LXC on PVE 8/9 (storage, bridge/SDN, templates);
   whether nesting/keyctl for Docker-in-LXC needs root@pam (if so: VM per service, or a privileged step that asks).
 - Codex: rate-limit info in `--json` events; `--device-auth` login on a headless VM.
-- Subscription terms for running the CLIs headless on a home server for one person.
+- Codex: `exec resume` must get `-c sandbox_mode="read-only"` (reported to fall back to the default sandbox
+  otherwise); spike x4b checks it with a write canary.
+- Subscription terms for running the CLIs headless on a home server for one person. Anthropic's consumer terms
+  cover Claude Code; OpenAI's consumer terms have a clause on programmatic extraction of output while `codex exec`
+  is an official automation interface. Ask both supports before relying on it; if either says no, that provider is
+  switched to its paid/API option deliberately, never silently.

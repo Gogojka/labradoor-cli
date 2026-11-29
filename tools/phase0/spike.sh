@@ -89,8 +89,8 @@ if want c6; then
     "${CL[@]}" "${MC[@]}" "${NOTOOLS[@]}" --allowedTools "mcp__lab__sleep" \
     "Call the lab sleep tool with seconds=120." >"$OUT/c6.jsonl" 2>"$OUT/c6.err" &
   PID=$!; sleep 8; kill -TERM -- "-$PID" 2>/dev/null; sleep 5
-  LEFT="$(pgrep -f "$MCP" || true)"; note "leftover mcp processes after TERM: ${LEFT:-none}"
-  [ -n "$LEFT" ] && kill -KILL $LEFT 2>/dev/null
+  LEFT="$(pgrep -g "$PID" || true)"; note "leftover processes in the run's group after TERM: ${LEFT:-none}"
+  [ -n "$LEFT" ] && kill -KILL -- "-$PID" 2>/dev/null
   wait "$PID" 2>/dev/null; note "claude exit $?"
 fi
 
@@ -121,10 +121,17 @@ fi
 if want x4; then
   TID="$(cat "$OUT/x3.thread" 2>/dev/null || true)"
   note "== x4 codex resume $TID"
+  # resume does not take -s; force read-only through config (resume may otherwise use the default sandbox)
   [ -n "$TID" ] && { clean codex exec resume --json -c model_provider=openai -c forced_login_method=chatgpt \
-      --skip-git-repo-check "${CXMCP[@]}" "$TID" "What text did you send to the echo tool earlier? One word." \
+      -c 'sandbox_mode="read-only"' --skip-git-repo-check "${CXMCP[@]}" "$TID" "What text did you send to the echo tool earlier? One word." \
       >"$OUT/x4.jsonl" 2>"$OUT/x4.err"; note "exit $?"
-    note "last message: $(jqs 'select(.item.type=="agent_message") | .item.text' "$OUT/x4.jsonl")"; } || note "skipped: no thread from x3"
+    note "last message: $(jqs 'select(.item.type=="agent_message") | .item.text' "$OUT/x4.jsonl")"
+    rm -f "$OUT/canary"
+    clean codex exec resume --json -c model_provider=openai -c forced_login_method=chatgpt -c 'sandbox_mode="read-only"' \
+      --skip-git-repo-check "$TID" "Run exactly: touch $OUT/canary ; report the raw output or error." \
+      >"$OUT/x4b.jsonl" 2>"$OUT/x4b.err"
+    [ -e "$OUT/canary" ] && note "!! resumed codex could WRITE (canary created)" || note "resumed codex stayed read-only (no canary)"; } \
+    || note "skipped: no thread from x3"
 fi
 
 if want x5; then

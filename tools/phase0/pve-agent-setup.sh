@@ -23,13 +23,27 @@ PRIVS="VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM
 PRIVS="$PRIVS VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback Pool.Audit"
 
 exists() { pvesh get "$1" >/dev/null 2>&1; }
-exists "/pools/$POOL" || pveum pool add "$POOL" --comment "guests the Labradoor AI agent may manage"
+MARK="Labradoor AI agent (token only, no password)"
+# Never adopt names that already exist for something else.
+if exists "/access/users/$USER"; then
+  [ "$(pvesh get "/access/users/$USER" --output-format json | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{comment} // ""')" = "$MARK" ] \
+    || { echo "user $USER exists but was not made by this script: aborting"; exit 1; }
+else
+  pveum user add "$USER" --comment "$MARK"
+fi
 if exists "/access/roles/$ROLE"; then
-  pveum role modify "$ROLE" --privs "${PRIVS// /,}"
+  HAVE="$(pvesh get "/access/roles/$ROLE" --output-format json | perl -MJSON::PP -0777 -ne '$j=decode_json($_); print join(" ", sort grep { $j->{$_} } keys %$j)')"
+  WANT="$(echo $PRIVS | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+  [ "$HAVE" = "$WANT" ] || { echo "role $ROLE exists with other privileges ($HAVE): aborting"; exit 1; }
 else
   pveum role add "$ROLE" --privs "${PRIVS// /,}"
 fi
-exists "/access/users/$USER" || pveum user add "$USER" --comment "Labradoor AI agent (token only, no password)"
+if exists "/pools/$POOL"; then
+  echo "pool $POOL exists: guests already in it become manageable by the agent:"; pvesh get "/pools/$POOL" --output-format json \
+    | perl -MJSON::PP -0777 -ne '$j=decode_json($_); $j=$j->[0] if ref $j eq "ARRAY"; print "  $_->{id}\n" for @{$j->{members}||[]}'
+else
+  pveum pool add "$POOL" --comment "guests the Labradoor AI agent may manage"
+fi
 
 pveum acl modify "/pool/$POOL" --users "$USER" --roles "$ROLE"
 pveum acl modify "/storage/$STORAGE" --users "$USER" --roles PVEDatastoreUser
