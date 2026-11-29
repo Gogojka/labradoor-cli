@@ -9,6 +9,7 @@ See [docs/cli-providers-plan.md](../../docs/cli-providers-plan.md). Nothing here
 | 3 | agent VM, your user | `vm-install-clis.sh`, then log in to both CLIs with your subscriptions |
 | 4 | agent VM | `spike.sh`: CLI event formats, auth source, MCP, resume, timeouts, cancel |
 | 5 | agent VM | copy the token to `~/.config/labagent/token` (chmod 600), then `PVE_URL=... NODE=... pve-token-test.sh` |
+| 6 | Proxmox host, root | `pve-make-template.sh`: Debian 13 cloud-init template 9000 in pool `agent` (the agent clones it) |
 
 Get the scripts into the VM: `git clone https://github.com/Gogojka/labradoor-cli.git` (after the push).
 
@@ -27,5 +28,6 @@ Results land in `results/` (gitignored). Read them before copying anything into 
 - [ ] x2: codex event types, where usage / rate limits appear
 - [ ] x5: network inside the codex read-only sandbox
 - [ ] token: cannot create outside pool `agent`, can inside
+- [ ] token: existing guests (`OTHER_VMID=101`) are read-only
 - [ ] token: nesting + keyctl allowed or not (Docker-in-LXC)
 - [ ] token: start, snapshot, stop, delete in the pool; ssh into the new guest with the injected key

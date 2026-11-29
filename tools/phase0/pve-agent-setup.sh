@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Phase 0, step 1. Run as root on the Proxmox VE host.
-# Creates what the AI agent may use and nothing more:
-#   pool `agent`, user labagent@pve, role LabAgent on /pool/agent only,
+# Safeguard 1 of the plan, enforced by Proxmox: the agent has full guest rights in pool `agent` and can READ
+# everything else, but cannot stop, change or delete any guest outside the pool.
+#   pool `agent`, user labagent@pve, role LabAgent on /pool/agent, PVEAuditor on / (read-only),
 #   PVEDatastoreUser on the disk + template storage, PVESDNUser on the bridge (PVE 8+),
-#   API token labagent@pve!lab (inherits the user's narrow rights).
+#   API token labagent@pve!lab (inherits the user's rights).
 # Idempotent: re-running only fills in what is missing. The token secret is written to
 # /root/labagent-token (0600), never printed. Undo: see the end of this file.
 set -euo pipefail
@@ -20,7 +21,7 @@ PVEVER="$(pveversion | sed -n 's#^pve-manager/\([0-9]*\).*#\1#p')"
 echo "PVE major version: $PVEVER  storage=$STORAGE templates=$TSTORAGE bridge=$BRIDGE"
 
 PRIVS="VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType"
-PRIVS="$PRIVS VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback Pool.Audit"
+PRIVS="$PRIVS VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Clone VM.Backup Pool.Audit"
 
 exists() { pvesh get "$1" >/dev/null 2>&1; }
 MARK="Labradoor AI agent (token only, no password)"
@@ -45,6 +46,7 @@ else
   pveum pool add "$POOL" --comment "guests the Labradoor AI agent may manage"
 fi
 
+pveum acl modify / --users "$USER" --roles PVEAuditor
 pveum acl modify "/pool/$POOL" --users "$USER" --roles "$ROLE"
 pveum acl modify "/storage/$STORAGE" --users "$USER" --roles PVEDatastoreUser
 [ "$TSTORAGE" = "$STORAGE" ] || pveum acl modify "/storage/$TSTORAGE" --users "$USER" --roles PVEDatastoreUser
@@ -67,4 +69,4 @@ pveum user permissions "$USER" | sed 's/^/  /'
 
 # Undo everything:
 #   pveum user token remove labagent@pve lab; pveum user delete labagent@pve
-#   pveum role delete LabAgent; pveum pool delete agent   (pool must be empty)
+#   pveum acl delete / --users labagent@pve --roles PVEAuditor; pveum role delete LabAgent; pveum pool delete agent   (pool must be empty)

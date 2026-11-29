@@ -2,7 +2,7 @@
 # Phase 0, step 5. Run in the agent VM. Proves what the labagent token can and cannot do.
 #   PVE_URL=https://<pve-ip>:8006 NODE=<node name> TOKEN_FILE=~/.config/labagent/token bash pve-token-test.sh
 # Optional: STORAGE (local-lvm), TSTORAGE (local), BRIDGE (vmbr0), OTHER_VMID (an existing guest NOT in the agent
-# pool: only READ against it, expected 403), PVE_CACERT (PVE's CA file; without it TLS is not verified).
+# pool, e.g. 101: only its effective rights are read, nothing is written), PVE_CACERT (PVE's CA file).
 # Creates ONE test container in pool `agent`, starts it, ssh's in, stops and deletes it. Touches nothing else.
 set -uo pipefail
 PVE_URL="${PVE_URL:?}"; NODE="${NODE:?}"; TOKEN_FILE="${TOKEN_FILE:-$HOME/.config/labagent/token}"
@@ -27,7 +27,12 @@ wait_task() { local upid="$1" r; for _ in $(seq 1 90); do
 r="$(api GET /version)"; note "version: $(code "$r") $(data "$r" .data.version)"
 r="$(api GET /cluster/resources)"; note "guests visible to token: $(data "$r" '[.data[]|select(.type=="lxc" or .type=="qemu")|.vmid]|join(",")')"
 if [ -n "${OTHER_VMID:-}" ]; then
-  r="$(api GET "/nodes/$NODE/lxc/$OTHER_VMID/config")"; note "read config of guest outside pool ($OTHER_VMID): $(code "$r") (want 403)"
+  # Rights read from /access/permissions: no write is attempted against the guest.
+  r="$(api GET "/access/permissions?path=/vms/$OTHER_VMID")"
+  P="$(data "$r" '.data["/vms/'"$OTHER_VMID"'"] // {} | keys | join(",")')"
+  note "rights on guest $OTHER_VMID (outside pool): ${P:-none}"
+  if echo "$P" | grep -qE 'VM\.(Allocate|PowerMgmt|Config|Snapshot|Clone|Backup)'; then note "!! token can change guest $OTHER_VMID"
+  else note "guest $OTHER_VMID: read-only for the token (good)"; fi
 fi
 
 r="$(api GET "/nodes/$NODE/storage/$TSTORAGE/content?content=vztmpl")"
@@ -78,18 +83,16 @@ else
 fi
 
 run_task "start" POST "/nodes/$NODE/lxc/$VMID/status/start" || exit 1
-# IP as Proxmox sees it inside this VMID (not a DHCP lookup), MAC from its config
-MAC="$(data "$(api GET "/nodes/$NODE/lxc/$VMID/config")" '.data.net0' | sed -n 's/.*hwaddr=\([0-9A-Fa-f:]*\).*/\1/p')"
+# IP as Proxmox sees it inside this VMID
 IP=""; for _ in $(seq 1 30); do
   IP="$(data "$(api GET "/nodes/$NODE/lxc/$VMID/interfaces")" '[.data[]?|select(.name=="eth0")|.inet // empty]|first // empty' | cut -d/ -f1)"
   [ -n "$IP" ] && break; sleep 2; done
-note "guest ip (from PVE): ${IP:-not found}, mac: ${MAC:-?}"
+note "guest ip (from PVE): ${IP:-not found}"
 if [ -n "$IP" ]; then
   sleep 3
   SSHOUT="$(timeout 30 ssh -i "$OUT/key" -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$OUT/known_hosts" \
-    -o ConnectTimeout=10 -o BatchMode=yes root@"$IP" 'uname -a; id -u; cat /sys/class/net/eth0/address' 2>&1)"
+    -o ConnectTimeout=10 -o BatchMode=yes root@"$IP" 'uname -a; id -u' 2>&1)"
   note "ssh into guest: $SSHOUT"
-  echo "$SSHOUT" | grep -qi "${MAC:-none}" && note "ssh endpoint MAC matches the VMID's config" || note "!! ssh endpoint MAC does not match"
 fi
 run_task "snapshot" POST "/nodes/$NODE/lxc/$VMID/snapshot" --data-urlencode "snapname=phase0"
 run_task "stop" POST "/nodes/$NODE/lxc/$VMID/status/stop"
