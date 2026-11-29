@@ -8,8 +8,8 @@ See [docs/cli-providers-plan.md](../../docs/cli-providers-plan.md). Nothing here
 | 2 | Proxmox host, root | `VMID=... SSHKEY=... pve-create-agent-vm.sh`: Debian 13 VM, 2 cores / 4 GB / 32 GB |
 | 3 | agent VM, your user | `vm-install-clis.sh`, then log in to both CLIs with your subscriptions |
 | 4 | agent VM | `spike.sh`: CLI event formats, auth source, MCP, resume, timeouts, cancel |
-| 5 | agent VM | copy the token to `~/.config/labagent/token` (chmod 600), then `PVE_URL=... NODE=... pve-token-test.sh` |
-| 6 | Proxmox host, root | `pve-make-template.sh`: Debian 13 cloud-init template 9000 in pool `agent` (the agent clones it) |
+| 5 | Proxmox host, root | `pve-make-template.sh`: Debian 13 cloud-init template 9000 in pool `agent` (the agent clones it; `REBUILD=1` replaces an old one) |
+| 6 | agent VM | token → `~/.config/labagent/token`, CA `/etc/pve/pve-root-ca.pem` → `~/.config/labagent/pve-root-ca.pem` (both chmod 600), then `PVE_URL=https://<name in cert>:8006 NODE=... OTHER_VMID=101 pve-token-test.sh` |
 
 Get the scripts into the VM: `git clone https://github.com/Gogojka/labradoor-cli.git` (after the push).
 

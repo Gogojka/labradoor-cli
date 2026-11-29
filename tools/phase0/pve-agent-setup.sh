@@ -5,8 +5,9 @@
 #   pool `agent`, user labagent@pve, role LabAgent on /pool/agent, PVEAuditor on / (read-only),
 #   PVEDatastoreUser on the disk + template storage, PVESDNUser on the bridge (PVE 8+),
 #   API token labagent@pve!lab (inherits the user's rights).
-# Idempotent: re-running only fills in what is missing. The token secret is written to
-# /root/labagent-token (0600), never printed. Undo: see the end of this file.
+# Safe to re-run: fills in what is missing, adds new privileges to the existing LabAgent role, and keeps an
+# existing token (never regenerated; the secret is written to /root/labagent-token (0600) only when it is created,
+# never printed). Undo: see the end of this file.
 set -euo pipefail
 
 STORAGE="${STORAGE:-local-lvm}"     # where agent guests' disks go
@@ -22,6 +23,8 @@ echo "PVE major version: $PVEVER  storage=$STORAGE templates=$TSTORAGE bridge=$B
 
 PRIVS="VM.Allocate VM.Audit VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType"
 PRIVS="$PRIVS VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback VM.Clone VM.Backup Pool.Audit"
+# Reading a VM's IP through the guest agent: VM.GuestAgent.Audit on PVE 9, VM.Monitor before.
+if [ "${PVEVER:-0}" -ge 9 ]; then PRIVS="$PRIVS VM.GuestAgent.Audit"; else PRIVS="$PRIVS VM.Monitor"; fi
 
 exists() { pvesh get "$1" >/dev/null 2>&1; }
 MARK="Labradoor AI agent (token only, no password)"
@@ -34,8 +37,11 @@ else
 fi
 if exists "/access/roles/$ROLE"; then
   HAVE="$(pvesh get "/access/roles/$ROLE" --output-format json | perl -MJSON::PP -0777 -ne '$j=decode_json($_); print join(" ", sort grep { $j->{$_} } keys %$j)')"
-  WANT="$(echo $PRIVS | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
-  [ "$HAVE" = "$WANT" ] || { echo "role $ROLE exists with other privileges ($HAVE): aborting"; exit 1; }
+  # Only ever ADD privileges this script defines; a role with privileges outside the list is not ours: abort.
+  EXTRA="$(comm -23 <(tr ' ' '\n' <<<"$HAVE" | sort -u) <(tr ' ' '\n' <<<"$PRIVS" | sort -u) | tr '\n' ' ')"
+  [ -z "${EXTRA// /}" ] || { echo "role $ROLE has privileges this script never sets ($EXTRA): aborting"; exit 1; }
+  MISSING="$(comm -13 <(tr ' ' '\n' <<<"$HAVE" | sort -u) <(tr ' ' '\n' <<<"$PRIVS" | sort -u) | tr '\n' ' ')"
+  if [ -n "${MISSING// /}" ]; then echo "adding to role $ROLE: $MISSING"; pveum role modify "$ROLE" --privs "$(tr ' ' ',' <<<"$PRIVS")"; fi
 else
   pveum role add "$ROLE" --privs "${PRIVS// /,}"
 fi
@@ -63,6 +69,12 @@ else
   echo "token written to $OUT (0600). Copy it to the agent VM, then delete it here: shred -u $OUT"
 fi
 
+echo
+echo "TLS for the agent VM: copy the CA (public, not a secret) to ~/.config/labagent/pve-root-ca.pem:"
+echo "  scp root@<this host>:/etc/pve/pve-root-ca.pem ~/.config/labagent/pve-root-ca.pem"
+echo "PVE_URL must use one of the names in this node's certificate:"
+openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -ext subjectAltName 2>/dev/null | sed 's/^/  /' \
+  || echo "  (could not read /etc/pve/local/pve-ssl.pem)"
 echo
 echo "Effective rights of $USER:"
 pveum user permissions "$USER" | sed 's/^/  /'
