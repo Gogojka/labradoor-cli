@@ -12,11 +12,12 @@ IMGNAME=debian-13-genericcloud-amd64.qcow2; IMG="/var/tmp/$IMGNAME"
 qm status "$VMID" >/dev/null 2>&1 && { echo "VMID $VMID already exists"; exit 1; }
 pvesh get /pools/agent >/dev/null 2>&1 || { echo "pool agent missing: run pve-agent-setup.sh first"; exit 1; }
 
-if [ ! -s "$IMG" ]; then
+# Checksum checked on every run, cached image included; a mismatch means re-download.
+SUM="$(curl -fsSL --proto '=https' "$BASE/SHA512SUMS" | awk -v f="$IMGNAME" '$2==f {print $1}')"
+[ -n "$SUM" ] || { echo "image not listed in SHA512SUMS"; exit 1; }
+if ! { [ -s "$IMG" ] && echo "$SUM  $IMG" | sha512sum -c --quiet - 2>/dev/null; }; then
   curl -fL --proto '=https' -o "$IMG.part" "$BASE/$IMGNAME"
-  curl -fsSL --proto '=https' "$BASE/SHA512SUMS" | awk -v f="$IMGNAME" -v p="$IMG.part" '$2==f {print $1"  "p}' > "$IMG.sha"
-  [ -s "$IMG.sha" ] || { echo "image not listed in SHA512SUMS"; exit 1; }
-  sha512sum -c "$IMG.sha"; mv "$IMG.part" "$IMG"; rm -f "$IMG.sha"
+  echo "$SUM  $IMG.part" | sha512sum -c -; mv "$IMG.part" "$IMG"
 fi
 
 qm create "$VMID" --name debian13-template --cores 2 --memory 2048 --cpu host --ostype l26 \

@@ -29,10 +29,13 @@ r="$(api GET /cluster/resources)"; note "guests visible to token: $(data "$r" '[
 if [ -n "${OTHER_VMID:-}" ]; then
   # Rights read from /access/permissions: no write is attempted against the guest.
   r="$(api GET "/access/permissions?path=/vms/$OTHER_VMID")"
-  P="$(data "$r" '.data["/vms/'"$OTHER_VMID"'"] // {} | keys | join(",")')"
-  note "rights on guest $OTHER_VMID (outside pool): ${P:-none}"
-  if echo "$P" | grep -qE 'VM\.(Allocate|PowerMgmt|Config|Snapshot|Clone|Backup)'; then note "!! token can change guest $OTHER_VMID"
-  else note "guest $OTHER_VMID: read-only for the token (good)"; fi
+  P="$(data "$r" '.data["/vms/'"$OTHER_VMID"'"] | keys | join(",")')"
+  [ "$(code "$r")" = 200 ] && [ -n "$P" ] || { note "!! could not read rights on $OTHER_VMID: $(code "$r")"; exit 1; }
+  note "rights on guest $OTHER_VMID (outside pool): $P"
+  echo "$P" | grep -q 'VM.Audit' || { note "!! token cannot even read guest $OTHER_VMID (PVEAuditor on / missing?)"; exit 1; }
+  if echo "$P" | grep -qE 'VM\.(Allocate|PowerMgmt|Config|Snapshot|Clone|Backup|Migrate)'; then
+    note "!! token can change guest $OTHER_VMID: fix the ACLs"; exit 1; fi
+  note "guest $OTHER_VMID: read-only for the token (good)"
 fi
 
 r="$(api GET "/nodes/$NODE/storage/$TSTORAGE/content?content=vztmpl")"
