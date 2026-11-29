@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Agent VM. Read-only checks of a finished install; changes nothing. Run by install-agent.sh, or by hand:
+#   bash vm-validate.sh            everything
+#   bash vm-validate.sh --token    Proxmox API, TLS and token rights only
+#   bash vm-validate.sh --claude   Claude Code logged in with a subscription (one tiny prompt)
+#   bash vm-validate.sh --codex    Codex logged in with ChatGPT
+# Exit 0 when nothing FAILed.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
+MODE="${1:---all}"; FAILS=0
+ok()   { echo "  ok    $*"; }
+bad()  { echo "  FAIL  $*"; FAILS=$((FAILS+1)); }
+warn() { echo "  warn  $*"; }
+want() { [ "$MODE" = --all ] || [ "$MODE" = "$1" ]; }
+
+[ ! -e /etc/pve ] || { bad "this is the Proxmox host: run in the agent VM"; exit 1; }
+
+if want --token; then
+  ENVF="$HOME/.config/labagent/env"
+  if [ ! -r "$ENVF" ]; then bad "$ENVF missing"; else
+    . "$ENVF"; PVE="$HERE/pve"
+    [ -r "$TOKEN_FILE" ] || bad "token file $TOKEN_FILE missing"
+    [ -r "$PVE_CACERT" ] || bad "CA file $PVE_CACERT missing"
+    if V="$("$PVE" get /version 2>&1)"; then ok "Proxmox API $PVE_URL, TLS verified, version $(jq -r .data.version <<<"$V")"
+    else bad "Proxmox API: $(head -c 200 <<<"$V")"; fi
+    P="$("$PVE" get /access/permissions path=/pool/agent 2>/dev/null | jq -r '.data["/pool/agent"] // {} | keys | join(" ")')"
+    if grep -q VM.Allocate <<<"$P" && grep -q VM.Clone <<<"$P"; then ok "token manages pool agent"
+    else bad "token lacks rights on pool agent (got: ${P:-none}); re-run install-agent.sh"; fi
+    R="$("$PVE" get /cluster/resources type=vm 2>/dev/null)"
+    T="$(jq -c ".data[]|select(.vmid==${TEMPLATE_VMID:-9000})|{template,pool}" <<<"$R" 2>/dev/null)"
+    [ "$(jq -r '.template' <<<"$T" 2>/dev/null)" = 1 ] && [ "$(jq -r '.pool' <<<"$T")" = agent ] \
+      && ok "template ${TEMPLATE_VMID:-9000} in pool agent" || bad "template ${TEMPLATE_VMID:-9000} missing or not in pool agent"
+    N=0
+    for id in $(jq -r '.data[]|select((.pool // "") != "agent")|.vmid' <<<"$R" 2>/dev/null | head -20); do
+      Q="$("$PVE" get /access/permissions path="/vms/$id" 2>/dev/null | jq -r ".data[\"/vms/$id\"] // {} | keys | join(\" \")")"
+      if grep -qE 'VM\.(Allocate|PowerMgmt|Config|Snapshot|Clone|Backup|Migrate|Console|GuestAgent\.(Unrestricted|File))' <<<"$Q"; then
+        bad "token can CHANGE guest $id outside the pool ($Q)"; fi
+      N=$((N+1))
+    done
+    ok "$N guest(s) outside pool agent: read-only for the token"
+  fi
+fi
+
+if want --claude; then
+  V="$(claude --version 2>/dev/null | awk '{print $1}')"
+  [ -n "$V" ] && ok "Claude Code $V" || bad "Claude Code not installed"
+  jq -e '.env.DISABLE_AUTOUPDATER == "1"' ~/.claude/settings.json >/dev/null 2>&1 \
+    && ok "Claude Code auto-update off" || bad "DISABLE_AUTOUPDATER not set in ~/.claude/settings.json"
+  if [ -n "$V" ]; then
+    E="$(mktemp)"; echo '{"mcpServers": {}}' > "$E"
+    OUT="$(env -i HOME="$HOME" PATH="$PATH" USER="$(id -un)" LANG=C.UTF-8 TERM=dumb DISABLE_AUTOUPDATER=1 \
+      timeout 120 claude -p "Reply with exactly: ok" --output-format stream-json --verbose \
+      --mcp-config "$E" --strict-mcp-config --tools "" 2>&1)"; rm -f "$E"
+    SRC="$(jq -r 'select(.type=="system" and .subtype=="init")|.apiKeySource' <<<"$OUT" 2>/dev/null | head -1)"
+    ERR="$(jq -r 'select(.type=="result")|.is_error' <<<"$OUT" 2>/dev/null | head -1)"
+    if [ "$ERR" = false ] && [ "$SRC" = none ]; then ok "Claude: subscription login works (apiKeySource none)"
+    elif [ "$ERR" = false ]; then bad "Claude answers but apiKeySource=$SRC: it would bill an API key"
+    else bad "Claude not logged in ($(grep -v '^{' <<<"$OUT" | head -c 150))"; fi
+  fi
+fi
+
+if want --codex; then
+  V="$(codex --version 2>/dev/null | awk '{print $NF}')"
+  [ -n "$V" ] && ok "Codex $V" || bad "Codex not installed"
+  S="$(env -i HOME="$HOME" PATH="$PATH" codex login status 2>&1 | head -2 | tr '\n' ' ')"
+  grep -qi chatgpt <<<"$S" && ok "Codex: ChatGPT login" || bad "Codex not logged in with ChatGPT ($S)"
+fi
+
+if [ "$MODE" = --all ]; then
+  env | grep -qE '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)=' \
+    && warn "API-key variables in this shell: CLIs run without them, but remove them" || ok "no API-key variables"
+  command -v pve >/dev/null && ok "pve helper on PATH" || warn "pve helper not on PATH"
+fi
+[ "$FAILS" = 0 ]

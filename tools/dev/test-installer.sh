@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# DEV TEST: runs install-agent.sh against a fake Proxmox host (stub qm/pvesh/pvesm/ip/ssh ...) in a temp dir.
+# Checks the orchestration: detection, reuse, conflicts, which scripts run with which settings. Touches nothing real.
+#   bash tools/dev/test-installer.sh            all scenarios      bash tools/dev/test-installer.sh reuse   one
+# Add a scenario here whenever an installation problem is found and fixed.
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+ONLY="${1:-}"; PASS=0; FAILN=0
+
+mkstubs() {   # $1 = scenario dir; fixtures in $1/fix
+  local B="$1/bin"; mkdir -p "$B" "$1/tools"
+  cat > "$B/id" <<'EOF'
+#!/bin/bash
+[ "$1" = -u ] && { echo 0; exit; }; [ "$1" = -un ] && { echo root; exit; }; exec /usr/bin/id "$@"
+EOF
+  cat > "$B/pveversion" <<'EOF'
+#!/bin/bash
+echo "pve-manager/9.2.2/0123456789abcdef (running kernel: 6.14.0-1-pve)"
+EOF
+  cat > "$B/hostname" <<'EOF'
+#!/bin/bash
+case "${1:-}" in -f) echo pve2.lan;; *) echo pve2;; esac
+EOF
+  cat > "$B/ip" <<'EOF'
+#!/bin/bash
+case "$*" in
+  "-4 route show default") echo "default via 192.168.1.1 dev vmbr0 proto kernel onlink";;
+  "-o link show type bridge") echo "5: vmbr0: <BROADCAST,MULTICAST,UP> mtu 1500";;
+  "link show vmbr0") echo "5: vmbr0: <UP>";;
+  "-4 -o addr show dev vmbr0") echo "5: vmbr0    inet 192.168.1.16/24 brd 192.168.1.255 scope global vmbr0";;
+  neigh*) ;;
+  *) exit 1;;
+esac
+EOF
+  cat > "$B/pvesm" <<'EOF'
+#!/bin/bash
+echo "Name Type Status Total Used Available %"
+case "$*" in
+  "status -content images") echo "local-lvm lvmthin active 400000000 100000000 300000000 25%";;
+  status) echo "local dir active 100000000 10000000 90000000 10%"; echo "local-lvm lvmthin active 400000000 100000000 300000000 25%";;
+esac
+EOF
+  cat > "$B/pvesh" <<'EOF'
+#!/bin/bash
+F="$FIX"; case "$*" in
+  "get /cluster/resources --type vm --output-format json") cat "$F/resources.json";;
+  "get /cluster/nextid") echo 100;;
+  *) exit 1;;
+esac
+EOF
+  cat > "$B/qm" <<'EOF'
+#!/bin/bash
+F="$FIX"; echo "qm $*" >> "$CALLS"
+case "$1" in
+  status) [ -f "$F/qm-$2.conf" ] || exit 2; echo "status: running";;
+  config) [ -f "$F/qm-$2.conf" ] || exit 2; cat "$F/qm-$2.conf";;
+  start) ;;
+  guest) case "$2" in cmd) cat "$F/guest-$3.json" 2>/dev/null || exit 1;;
+                      exec) touch "$F/key-added"; echo '{"exitcode" : 0, "exited" : 1}';; esac;;
+esac
+EOF
+  cat > "$B/ping" <<'EOF'
+#!/bin/bash
+for a; do :; done; grep -qx "$a" "$FIX/ping-used" 2>/dev/null
+EOF
+  cat > "$B/openssl" <<'EOF'
+#!/bin/bash
+echo "X509v3 Subject Alternative Name: "; echo "    IP Address:127.0.0.1, IP Address:192.168.1.16, DNS:pve2, DNS:pve2.lan, DNS:localhost"
+EOF
+  cat > "$B/shred" <<'EOF'
+#!/bin/bash
+[ "$1" = -u ] && shift; rm -f "$@"
+EOF
+  # ssh: logs user@host + remote command; stdin is consumed (and recorded for the token push)
+  cat > "$B/ssh" <<'EOF'
+#!/bin/bash
+args=("$@"); n=${#args[@]}; cmd="${args[$((n-1))]}"; dest="${args[$((n-2))]}"
+echo "ssh $dest :: ${cmd#*DISABLE_AUTOUPDATER=1; }" >> "$CALLS"
+case "$cmd" in
+  *"; true") [ ! -f "$FIX/need-key" ] || [ -f "$FIX/key-added" ];;
+  *product_uuid*) cat "$FIX/vm-uuid";;
+  *"cat > ~/.config/labagent/token"*) cat > "$FIX/pushed-token";;
+  *"cat >"*|*"tar -xzf"*) cat > /dev/null;;
+  *"vm-validate.sh --token"*) [ -f "$FIX/token-ok" ] || [ -f "$FIX/pushed-token" ];;
+  *"claude --version"*) echo "2.1.326 (Claude Code)";;
+  *"codex --version"*) echo "codex-cli 0.164.0";;
+  *) exit 0;;
+esac
+EOF
+  chmod +x "$B"/*
+  # fake tool scripts: record what the installer asked for
+  for s in pve-agent-setup.sh pve-make-template.sh pve-create-agent-vm.sh; do
+    cat > "$1/tools/$s" <<EOF
+#!/bin/bash
+echo "$s VMID=\${VMID:-} REBUILD=\${REBUILD:-} ROTATE=\${ROTATE:-} IPCFG=\${IPCFG:-} CIUSER=\${CIUSER:-} STORAGE=\${STORAGE:-} BRIDGE=\${BRIDGE:-} SNIP=\${SNIP:-}" >> "\$CALLS"
+case "$s" in
+  pve-agent-setup.sh) { [ -f "\$FIX/pve-token-exists" ] && [ "\${ROTATE:-0}" != 1 ]; } || echo "labagent@pve!lab=secret" > "\$LABAGENT_TOKEN_OUT";;
+  pve-create-agent-vm.sh) printf 'name: x\nciuser: %s\nsmbios1: uuid=%s\n' "\$CIUSER" "\$(cat \$FIX/vm-uuid)" > "\$FIX/qm-\$VMID.conf"
+                          cp "\$FIX/guest-new.json" "\$FIX/guest-\$VMID.json";;
+esac
+EOF
+  done
+  chmod +x "$1/tools"/*
+  mkdir -p "$1/etc/nodes/pve2/qemu-server" "$1/etc/nodes/pve2/lxc" "$1/etc/local"
+  echo "-----BEGIN CERTIFICATE-----" > "$1/etc/pve-root-ca.pem"; touch "$1/etc/local/pve-ssl.pem"
+}
+
+res() { local out="[" first=1 l; for l in "$@"; do [ $first = 1 ] || out="$out,"; out="$out$l"; first=0; done; echo "$out]"; }
+EXISTING=(
+  '{"vmid":101,"type":"qemu","name":"VM1-pve2","node":"pve2","status":"running"}'
+  '{"vmid":167,"type":"lxc","name":"media","node":"pve2","status":"running"}'
+  '{"vmid":168,"type":"lxc","name":"MediaAutomation","node":"pve2","status":"running"}'
+)
+guestjson() { echo "[{\"name\":\"lo\",\"ip-addresses\":[{\"ip-address-type\":\"ipv4\",\"ip-address\":\"127.0.0.1\"}]},{\"name\":\"eth0\",\"ip-addresses\":[{\"ip-address-type\":\"ipv4\",\"ip-address\":\"$1\"}]}]"; }
+
+run() {   # run NAME EXPECT_EXIT [ENV...]: runs the installer in scenario dir $D
+  local name="$1" want="$2"; shift 2
+  ( cd "$D" && env PATH="$D/bin:$PATH" FIX="$D/fix" CALLS="$D/calls" TOOLS_DIR="$D/tools" PVE_ETC="$D/etc" \
+      LABAGENT_STATE="$D/state" LABAGENT_TOKEN_OUT="$D/fix/new-token" YES=1 "$@" \
+      bash "$REPO/install-agent.sh" -y </dev/null > "$D/out" 2>&1 ); GOT=$?
+  [ "$GOT" = "$want" ] || { echo "    exit $GOT, wanted $want"; tail -15 "$D/out" | sed 's/^/    | /'; return 1; }
+}
+has()  { grep -qF -- "$2" "$D/$1" || { echo "    missing in $1: $2"; return 1; }; }
+hasnt(){ ! grep -qF -- "$2" "$D/$1" || { echo "    unexpected in $1: $2"; return 1; }; }
+scenario() { local name="$1"; shift
+  [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || return 0
+  D="$(mktemp -d)"; mkstubs "$D"; mkdir -p "$D/fix"; : > "$D/calls"
+  if "$@"; then echo "PASS $name"; PASS=$((PASS+1)); else echo "FAIL $name (dir $D)"; FAILN=$((FAILN+1)); return; fi
+  [ -n "${KEEP:-}" ] || rm -rf "$D"
+}
+
+# ---- existing install (Ivan's): VM 200 + old template 9000 + working token -> reuse everything, rebuild template only
+t_reuse() {
+  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","tags":"labradoor","node":"pve2","status":"running"}' \
+      '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}' > "$D/fix/resources.json"
+  printf 'name: labradoor-agent\nciuser: ivan\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
+  printf 'name: debian13-template\ntemplate: 1\n' > "$D/fix/qm-9000.conf"
+  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"; touch "$D/fix/token-ok" "$D/fix/pve-token-exists" "$D/fix/need-key"
+  run reuse 0 || return 1
+  has calls "pve-make-template.sh VMID=9000 REBUILD=1" && hasnt calls "pve-create-agent-vm.sh" \
+    && has calls "ssh ivan@192.168.1.203" && hasnt calls "ROTATE=1" && has state/install.conf "AGENT_VMID=200" \
+    && has state/install.conf "AGENT_USER=ivan" && has out "existing token on the VM works (kept)" \
+    && has calls "qm guest exec 200" && hasnt calls "qm start"
+}
+
+# ---- fresh host, static IP: template 9000 built, VM at nextid, token pushed and host copy removed
+t_fresh() {
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; guestjson 192.168.1.50 > "$D/fix/guest-new.json"; echo bbbb-2222 > "$D/fix/vm-uuid"
+  run fresh 0 AGENT_IP=192.168.1.50 || return 1
+  has calls "pve-make-template.sh VMID=9000 REBUILD= " \
+    && has calls "pve-create-agent-vm.sh VMID=100 REBUILD= ROTATE= IPCFG=ip=192.168.1.50/24,gw=192.168.1.1 CIUSER=agent STORAGE=local-lvm BRIDGE=vmbr0 SNIP=local" \
+    && has fix/pushed-token "labagent@pve!lab=secret" && [ ! -e "$D/fix/new-token" ] && hasnt state/install.log "=secret"
+}
+
+# ---- static IP already configured on CT 167: abort before creating anything
+t_ipconflict() {
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; echo "net0: name=eth0,bridge=vmbr0,ip=192.168.1.167/24" > "$D/etc/nodes/pve2/lxc/167.conf"
+  run ipconflict 1 AGENT_IP=192.168.1.167/24 || return 1
+  has out "is configured on another guest (167.conf" && hasnt calls "pve-create-agent-vm.sh"
+}
+
+# ---- static IP answering ping: abort
+t_ipalive() {
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; echo 192.168.1.77 > "$D/fix/ping-used"
+  run ipalive 1 AGENT_IP=192.168.1.77 || return 1
+  has out "already answers on the network" && hasnt calls "pve-create-agent-vm.sh"
+}
+
+# ---- VMID 9000 belongs to someone else: template goes to 9001, 9000 untouched
+t_tplconflict() {
+  res "${EXISTING[@]}" '{"vmid":9000,"type":"qemu","name":"windows","node":"pve2"}' > "$D/fix/resources.json"
+  printf 'name: windows\n' > "$D/fix/qm-9000.conf"; guestjson 192.168.1.60 > "$D/fix/guest-new.json"; echo cccc > "$D/fix/vm-uuid"
+  run tplconflict 0 || return 1
+  has calls "pve-make-template.sh VMID=9001" && hasnt calls "pve-make-template.sh VMID=9000" && has state/install.conf "TEMPLATE_VMID=9001"
+}
+
+# ---- AGENT_VMID points at an unrelated guest: refuse
+t_vmidconflict() {
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; printf 'name: VM1-pve2\n' > "$D/fix/qm-101.conf"
+  run vmidconflict 1 AGENT_VMID=101 || return 1
+  has out "not an agent VM" && hasnt calls "pve-create-agent-vm.sh" && hasnt calls "qm start"
+}
+
+# ---- the IP answers SSH but it is another machine (UUID differs): stop before copying anything
+t_wrongmachine() {
+  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","node":"pve2","status":"running"}' \
+      '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}' > "$D/fix/resources.json"
+  printf 'name: labradoor-agent\nciuser: ivan\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
+  printf 'name: debian13-template\ntemplate: 1\ncicustom: vendor=local:snippets/agent-vendor.yaml\n' > "$D/fix/qm-9000.conf"
+  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo ffff-9999 > "$D/fix/vm-uuid"
+  run wrongmachine 1 || return 1
+  has out "is not VM 200" && hasnt calls "tar -xzf" && has out "template 9000 exists (reused)"
+}
+
+# ---- no working token on the VM and no secret on the host: rotate (YES=1 accepts), push, verify
+t_rotate() {
+  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","node":"pve2","status":"running"}' \
+      '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}' > "$D/fix/resources.json"
+  printf 'name: labradoor-agent\nciuser: ivan\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
+  printf 'name: debian13-template\ntemplate: 1\ncicustom: vendor=local:snippets/agent-vendor.yaml\n' > "$D/fix/qm-9000.conf"
+  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"
+  touch "$D/fix/pve-token-exists"   # token exists in Proxmox, but the VM has no working copy
+  run rotate 0 || return 1
+  has calls "ROTATE=1" && has fix/pushed-token "labagent@pve!lab=secret" && [ ! -e "$D/fix/new-token" ]
+}
+
+scenario reuse t_reuse
+scenario fresh t_fresh
+scenario ipconflict t_ipconflict
+scenario ipalive t_ipalive
+scenario tplconflict t_tplconflict
+scenario vmidconflict t_vmidconflict
+scenario wrongmachine t_wrongmachine
+scenario rotate t_rotate
+echo "$PASS passed, $FAILN failed"
+[ "$FAILN" = 0 ]

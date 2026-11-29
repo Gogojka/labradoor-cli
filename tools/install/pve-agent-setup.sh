@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 0, step 1. Run as root on the Proxmox VE host.
+# Proxmox host, root. Normally run by install-agent.sh. ROTATE=1 replaces the token (the old one stops working).
 # Safeguard 1 of the plan, enforced by Proxmox: the agent has full guest rights in pool `agent` and can READ
 # everything else, but cannot stop, change or delete any guest outside the pool.
 #   pool `agent`, user labagent@pve, role LabAgent on /pool/agent, PVEAuditor on / (read-only),
@@ -14,10 +14,10 @@ STORAGE="${STORAGE:-local-lvm}"     # where agent guests' disks go
 TSTORAGE="${TSTORAGE:-local}"       # where LXC templates live
 BRIDGE="${BRIDGE:-vmbr0}"
 POOL=agent USER=labagent@pve ROLE=LabAgent TOKEN=lab
-OUT=/root/labagent-token
+OUT="${LABAGENT_TOKEN_OUT:-/root/labagent-token}"
 
-[ "$(id -u)" = 0 ] || { echo "run as root on the PVE host"; exit 1; }
-command -v pveum >/dev/null || { echo "pveum not found: is this a Proxmox VE host?"; exit 1; }
+. "$(dirname "$0")/pve-lib.sh"
+need_pve_root
 PVEVER="$(pveversion | sed -n 's#^pve-manager/\([0-9]*\).*#\1#p')"
 echo "PVE major version: $PVEVER  storage=$STORAGE templates=$TSTORAGE bridge=$BRIDGE"
 
@@ -60,14 +60,19 @@ if [ "${PVEVER:-0}" -ge 8 ]; then
   pveum acl modify "/sdn/zones/localnetwork/$BRIDGE" --users "$USER" --roles PVESDNUser
 fi
 
+if [ "${ROTATE:-0}" = 1 ] && exists "/access/users/$USER/token/$TOKEN"; then
+  echo "rotating token $USER!$TOKEN"; pveum user token remove "$USER" "$TOKEN"
+fi
 if exists "/access/users/$USER/token/$TOKEN"; then
-  echo "token $USER!$TOKEN already exists; secret not shown again. To rotate: pveum user token remove $USER $TOKEN, then re-run."
+  echo "token $USER!$TOKEN exists: kept (secret is not stored here; ROTATE=1 replaces it)"
 else
   umask 077
   pveum user token add "$USER" "$TOKEN" --privsep 0 --comment "labradoor ai agent" --output-format json \
     | perl -MJSON::PP -0777 -ne '$j=decode_json($_); print "$j->{\"full-tokenid\"}=$j->{value}\n"' > "$OUT"
-  echo "token written to $OUT (0600). Copy it to the agent VM, then delete it here: shred -u $OUT"
+  echo "new token written to $OUT (0600)"
+  [ -n "${INSTALLER:-}" ] || echo "copy it to the agent VM (~/.config/labagent/token), then: shred -u $OUT"
 fi
+[ -z "${INSTALLER:-}" ] || exit 0   # the installer does the TLS setup and checks itself
 
 echo
 echo "TLS for the agent VM: copy the CA (public, not a secret) to ~/.config/labagent/pve-root-ca.pem:"

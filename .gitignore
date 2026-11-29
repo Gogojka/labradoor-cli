@@ -10,4 +10,4 @@ public-out/
 public-out.report.json
 
 # phase 0 spike output (may hold account details)
-tools/phase0/results/
+tools/dev/results/

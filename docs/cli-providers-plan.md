@@ -74,13 +74,14 @@ the phone. Nothing exposed to the internet.
 | step | what | done when |
 |---|---|---|
 | 0a | VM, CLIs, spike | **done** (results below) |
-| 0b | revised `pve-agent-setup.sh` + `pve-token-test.sh`; owner builds template 9000 | token creates/clones in pool `agent`, reads but cannot change anything else |
+| 0b | Proxmox token + template, done by `install-agent.sh` ([install-agent.md](install-agent.md)); `--full-test` runs the real token test | token creates/clones in pool `agent`, reads but cannot change anything else |
 | 1 | on the VM: `pve` helper, `guard` hook (+ tests), `~/lab/CLAUDE.md` runbook, `ask-codex`, gitleaks | interactive `claude` on the VM: "install n8n" → VM cloned, n8n answers on its port; guard asks on a test `qm destroy 101` |
 | 2 | Labradoor `claude` provider with approval buttons | same from the Labradoor chat, approvals from the phone over VPN |
 | 3 | exposure via proposals, Codex in the loop, usage/limits on the usage page | n8n at its domain after one approval |
 | later | Codex as chat provider, workspaces, images | — |
 
-Step 1 gives a working sysadmin without touching Labradoor's code. Each step: Claude builds, Codex reviews the diff.
+Step 1 gives a working sysadmin without touching Labradoor's code. Every step that needs setup adds it to
+`install-agent.sh`; every installation problem found is fixed there (and in its mock test), not worked around by hand. Each step: Claude builds, Codex reviews the diff.
 
 ## Dropped from draft 3, and why
 

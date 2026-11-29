@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Phase 0b. Run in the agent VM. Proves what the labagent token can and cannot do.
-#   PVE_URL=https://<pve-ip>:8006 NODE=<node> OTHER_VMID=101 bash pve-token-test.sh
+# DEV TEST (creates and deletes test guests). Run in the agent VM, or: install-agent.sh --full-test.
+# Proves what the labagent token can and cannot do. After install-agent.sh no variables are needed:
+#   OTHER_VMID=101 bash pve-token-test.sh      (else PVE_URL=https://<name in cert>:8006 NODE=<node> ...)
 # Files: TOKEN_FILE (~/.config/labagent/token), PVE_CACERT (~/.config/labagent/pve-root-ca.pem, copied from the
 # host's /etc/pve/pve-root-ca.pem; INSECURE=1 skips TLS checks, test only).
 # Optional: STORAGE (local-lvm), TSTORAGE (local), BRIDGE (vmbr0), TEMPLATE (9000), VMID_MIN/VMID_MAX (300/399),
 # LXC=0 to skip the container test. OTHER_VMID: an existing guest outside the pool; only its rights are READ.
 # Creates test guests phase0-vm (clone of TEMPLATE) and phase0-ct in pool `agent`, then deletes them.
 set -uo pipefail
-PVE_URL="${PVE_URL:?}"; NODE="${NODE:?}"; CFG="$HOME/.config/labagent"
+CFG="$HOME/.config/labagent"
+[ -r "$CFG/env" ] && . "$CFG/env"   # written by install-agent.sh: PVE_URL, PVE_NODE, TEMPLATE_VMID, STORAGE, BRIDGE
+NODE="${NODE:-${PVE_NODE:-}}"; TEMPLATE="${TEMPLATE:-${TEMPLATE_VMID:-}}"
+PVE_URL="${PVE_URL:?}"; NODE="${NODE:?}"
 TOKEN_FILE="${TOKEN_FILE:-$CFG/token}"; PVE_CACERT="${PVE_CACERT:-$CFG/pve-root-ca.pem}"
 STORAGE="${STORAGE:-local-lvm}"; TSTORAGE="${TSTORAGE:-local}"; BRIDGE="${BRIDGE:-vmbr0}"
 TEMPLATE="${TEMPLATE:-9000}"; VMID_MIN="${VMID_MIN:-300}"; VMID_MAX="${VMID_MAX:-399}"; LXC="${LXC:-1}"
