@@ -225,6 +225,16 @@ t_checkmode() {
   has out "is not running (check mode changes nothing)" && hasnt calls "qm start" && hasnt calls "pve-agent-setup.sh"
 }
 
+# ---- run in the agent VM (no pveversion, not root): clear message naming the Proxmox host, nothing written
+t_onvm() {
+  rm -f "$D/bin/pveversion"; printf '#!/bin/bash\n[ "$1" = -u ] && { echo 1000; exit; }; exec /usr/bin/id "$@"\n' > "$D/bin/id"
+  mkdir -p "$D/home/.config/labagent"; echo "PVE_URL=https://192.168.1.16:8006" > "$D/home/.config/labagent/env"
+  run onvm 1 HOME="$D/home" || return 1
+  has out "runs on the Proxmox VE host" && has out "It looks like the agent VM" && has out "ssh root@192.168.1.16" \
+    && [ ! -d "$D/state" ]
+}
+
+scenario onvm t_onvm
 scenario staleid t_staleid
 scenario checkmode t_checkmode
 scenario reuse t_reuse

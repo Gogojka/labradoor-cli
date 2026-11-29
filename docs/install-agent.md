@@ -84,6 +84,7 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | static IP set by hand with netplan | cloud-init `ipconfig0`, conflicts checked first |
 | token and CA copied by hand | over ssh stdin, verified, host copy shredded |
 | commands run on the wrong machine | host/VM guards in every script; SMBIOS UUID check over ssh |
+| installer started in the agent VM: `mkdir: cannot create directory '/root'` | host + root check before anything is written; message names the Proxmox host from the VM's env |
 | 403 on create: tags checked outside the pool | no tags at create/clone; set after |
 | `keyctl` refused for the token | root@pam only; `nesting=1` is enough, VMs are the default |
 | template "200" was an HTTP code; VMID 100 picked | explicit template check; agent guests use 300–399 |
