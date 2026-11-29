@@ -187,14 +187,17 @@ agent_vm() {
   if [ -n "$id" ] && qm status "$id" >/dev/null 2>&1; then
     line="$(guests | awk -F'\t' -v id="$id" '$1==id')"
     [ "$(cut -f2 <<<"$line")" = qemu ] || die "guest $id is not a VM" "AGENT_VMID=<the agent VM>"
-    if [ "${SAVED[AGENT_VMID]:-}" != "$id" ] && [ "$(cut -f3 <<<"$line")" != labradoor-agent ] \
-       && ! [[ "$(cut -f6 <<<"$line")" =~ (^|;)labradoor-agent(;|$) ]]; then
+    # Identity is checked every run, saved id or not: a deleted agent VM's id may belong to another guest now.
+    if [ "$(cut -f3 <<<"$line")" != labradoor-agent ] && ! [[ "$(cut -f6 <<<"$line")" =~ (^|;)labradoor-agent(;|$) ]]; then
       die "VMID $id is '$(cut -f3 <<<"$line")', not an agent VM" "choose a free AGENT_VMID, or name/tag that VM labradoor-agent"
     fi
     save AGENT_VMID "$id"; REUSED=1
     AGENT_USER="${AGENT_USER:-${SAVED[AGENT_USER]:-$(qmconf ciuser)}}"
     setting AGENT_USER "${AGENT_USER:-agent}" "Login user on VM $id"
-    [ "$(qm status "$id" | awk '{print $2}')" = running ] || { info "starting VM $id"; qm start "$id" >/dev/null; }
+    if [ "$(qm status "$id" | awk '{print $2}')" != running ]; then
+      [ "$MODE" != check ] || die "VM $id is not running (check mode changes nothing)" "qm start $id, then re-run check"
+      info "starting VM $id"; qm start "$id" >/dev/null
+    fi
     ok "using existing VM $id ($(cut -f3 <<<"$line")), user $AGENT_USER"
     return
   fi
@@ -253,6 +256,7 @@ connect() {
   [ -n "$AGENT_ADDR" ] || die "no address for VM $AGENT_VMID after 5 min" "check the VM's console (qm terminal $AGENT_VMID); qemu-guest-agent must run in it"
   ok "VM $AGENT_VMID at $AGENT_ADDR"
   for i in $(seq 1 30); do vm true 2>/dev/null && break
+    if [ "$i" = 1 ] && [ "$MODE" = check ]; then die "ssh $AGENT_USER@$AGENT_ADDR fails (check mode adds no keys)" "run bash install-agent.sh"; fi
     if [ "$i" = 1 ] && [ "${REUSED:-0}" = 1 ]; then add_key_via_agent; continue; fi; sleep 5; done
   vm true 2>/dev/null || die "ssh $AGENT_USER@$AGENT_ADDR with the installer key fails" "is AGENT_USER right? add $KEY.pub to ~$AGENT_USER/.ssh/authorized_keys in the VM"
   # Right machine? The VM reports the SMBIOS UUID Proxmox gave VM $AGENT_VMID (an IP conflict would show here).

@@ -52,7 +52,7 @@ EOF
 #!/bin/bash
 F="$FIX"; echo "qm $*" >> "$CALLS"
 case "$1" in
-  status) [ -f "$F/qm-$2.conf" ] || exit 2; echo "status: running";;
+  status) [ -f "$F/qm-$2.conf" ] || exit 2; echo "status: $(cat "$F/qm-$2.status" 2>/dev/null || echo running)";;
   config) [ -f "$F/qm-$2.conf" ] || exit 2; cat "$F/qm-$2.conf";;
   start) ;;
   guest) case "$2" in cmd) cat "$F/guest-$3.json" 2>/dev/null || exit 1;;
@@ -114,10 +114,11 @@ EXISTING=(
 guestjson() { echo "[{\"name\":\"lo\",\"ip-addresses\":[{\"ip-address-type\":\"ipv4\",\"ip-address\":\"127.0.0.1\"}]},{\"name\":\"eth0\",\"ip-addresses\":[{\"ip-address-type\":\"ipv4\",\"ip-address\":\"$1\"}]}]"; }
 
 run() {   # run NAME EXPECT_EXIT [ENV...]: runs the installer in scenario dir $D
-  local name="$1" want="$2"; shift 2
+  local name="$1" want="$2" m="" a; shift 2
+  for a; do [[ "$a" == MODE_ARG=* ]] && m="${a#MODE_ARG=}"; done
   ( cd "$D" && env PATH="$D/bin:$PATH" FIX="$D/fix" CALLS="$D/calls" TOOLS_DIR="$D/tools" PVE_ETC="$D/etc" \
       LABAGENT_STATE="$D/state" LABAGENT_TOKEN_OUT="$D/fix/new-token" YES=1 "$@" \
-      bash "$REPO/install-agent.sh" -y </dev/null > "$D/out" 2>&1 ); GOT=$?
+      bash "$REPO/install-agent.sh" $m -y </dev/null > "$D/out" 2>&1 ); GOT=$?
   [ "$GOT" = "$want" ] || { echo "    exit $GOT, wanted $want"; tail -15 "$D/out" | sed 's/^/    | /'; return 1; }
 }
 has()  { grep -qF -- "$2" "$D/$1" || { echo "    missing in $1: $2"; return 1; }; }
@@ -204,6 +205,28 @@ t_rotate() {
   has calls "ROTATE=1" && has fix/pushed-token "labagent@pve!lab=secret" && [ ! -e "$D/fix/new-token" ]
 }
 
+# ---- saved AGENT_VMID now belongs to another VM (agent VM deleted, id reused): refuse, touch nothing
+t_staleid() {
+  res "${EXISTING[@]}" '{"vmid":250,"type":"qemu","name":"gaming","node":"pve2","status":"stopped"}' \
+      '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}' > "$D/fix/resources.json"
+  printf 'name: gaming\n' > "$D/fix/qm-250.conf"
+  printf 'name: debian13-template\ntemplate: 1\ncicustom: vendor=local:snippets/agent-vendor.yaml\n' > "$D/fix/qm-9000.conf"
+  mkdir -p "$D/state"; echo "AGENT_VMID=250" > "$D/state/install.conf"
+  run staleid 1 || return 1
+  has out "not an agent VM" && hasnt calls "qm start" && hasnt calls "qm guest exec"
+}
+
+# ---- check mode: stopped VM is reported, not started; no key injection
+t_checkmode() {
+  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","node":"pve2","status":"stopped"}' > "$D/fix/resources.json"
+  printf 'name: labradoor-agent\nciuser: ivan\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
+  echo stopped > "$D/fix/qm-200.status"
+  run checkmode 1 MODE_ARG=check || return 1
+  has out "is not running (check mode changes nothing)" && hasnt calls "qm start" && hasnt calls "pve-agent-setup.sh"
+}
+
+scenario staleid t_staleid
+scenario checkmode t_checkmode
 scenario reuse t_reuse
 scenario fresh t_fresh
 scenario ipconflict t_ipconflict
