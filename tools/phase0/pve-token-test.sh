@@ -70,7 +70,9 @@ cleanup() {
     kind="${entry%%:*}"; id="${entry#*:}"
     cfg="$(api GET "/nodes/$NODE/$kind/$id/config")"; name="$(data "$cfg" '.data.name // .data.hostname')"
     [[ "$name" == phase0-* ]] || { note "cleanup: $id is '$name', left alone"; continue; }
-    api POST "/nodes/$NODE/$kind/$id/status/stop" >/dev/null; sleep 4
+    if [ "$(data "$(api GET "/nodes/$NODE/$kind/$id/status/current")" .data.status)" = running ]; then
+      r="$(api POST "/nodes/$NODE/$kind/$id/status/stop")"; note "cleanup stop $kind $id: $(wait_task "$(data "$r" .data)")"
+    fi
     r="$(api DELETE "/nodes/$NODE/$kind/$id?purge=1&destroy-unreferenced-disks=1")"
     note "cleanup delete $kind $id: HTTP $(code "$r") $(wait_task "$(data "$r" .data)")"
     [ "$(code "$(api GET "/nodes/$NODE/$kind/$id/status/current")")" = 200 ] && note "!! $id still exists: delete it by hand"
