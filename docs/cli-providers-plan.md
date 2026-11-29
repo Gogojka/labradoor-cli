@@ -181,3 +181,14 @@ small. Upstream push is disabled locally.
   cover Claude Code; OpenAI's consumer terms have a clause on programmatic extraction of output while `codex exec`
   is an official automation interface. Ask both supports before relying on it; if either says no, that provider is
   switched to its paid/API option deliberately, never silently.
+## Phase 0a results (2026-11-29, Claude Code 2.1.326, Codex 0.164.0, agent VM)
+
+- Claude: subscription auth (`apiKeySource: none`); MCP tools with built-ins off; denial of a not-allowed tool;
+  resume; web tools without Bash; 150 s MCP call not timed out; SIGTERM to the process group leaves nothing.
+- Claude loads the claude.ai account's connectors (Spotify, Docs, ...) unless `--strict-mcp-config` is given;
+  `--tools` only limits built-ins. The provider always passes `--strict-mcp-config` with only `lab`, and rejects
+  a turn whose `init.mcp_servers` lists anything else.
+- Codex: ChatGPT auth, resume stays read-only (canary not written), no network in the read-only sandbox.
+- Codex exec runs with approval policy `never`: MCP calls needing approval fail. Per tool,
+  `mcp_servers.lab.tools.<name>.approval_mode="approve"` lets just that tool through; the sandbox is unchanged and
+  other tools are still refused (checked locally on 0.164.0). Codex gets only the read tools it needs this way.

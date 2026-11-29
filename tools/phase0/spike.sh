@@ -36,6 +36,10 @@ else NOTOOLS=(--disallowedTools "Bash,Edit,Write,Read,Glob,Grep,NotebookEdit,Web
      WEBONLY=(--disallowedTools "Bash,Edit,Write,Read,Glob,Grep,NotebookEdit,Task,TodoWrite"); fi
 note "built-in tools off via: ${NOTOOLS[*]}"
 MC=(--mcp-config "$OUT/mcp.json" --strict-mcp-config)
+# On a subscription login claude also loads the claude.ai account's connectors (Spotify, Docs, ...) unless
+# --strict-mcp-config is given. --tools only limits built-in tools. So every call passes MC or NOMCP.
+echo '{"mcpServers": {}}' > "$OUT/empty.json"
+NOMCP=(--mcp-config "$OUT/empty.json" --strict-mcp-config)
 
 # PROMPT FIRST. --tools, --allowedTools, --disallowedTools and --mcp-config take several values and swallow a
 # prompt placed after them. Every claude call goes through cl: cl PROMPT [flags...]
@@ -44,8 +48,8 @@ cl() { local prompt="$1"; shift; clean claude -p "$prompt" "${CLFLAGS[@]}" "$@";
 
 if want c1; then
   note "== c1 basic"
-  cl "Reply with exactly: ok" >"$OUT/c1.jsonl" 2>"$OUT/c1.err"; ran c1 $?
-  note "init: $(jqs 'select(.type=="system" and .subtype=="init") | {apiKeySource, model, session_id, tools, permissionMode}' "$OUT/c1.jsonl")"
+  cl "Reply with exactly: ok" "${NOMCP[@]}" >"$OUT/c1.jsonl" 2>"$OUT/c1.err"; ran c1 $?
+  note "init: $(jqs 'select(.type=="system" and .subtype=="init") | {apiKeySource, model, session_id, tools, mcp_servers, permissionMode}' "$OUT/c1.jsonl")"
   note "result: $(jqs 'select(.type=="result") | {subtype, is_error, result, usage, total_cost_usd, session_id}' "$OUT/c1.jsonl")"
   note "event types: $(jq -r '.type + "/" + (.subtype // "")' "$OUT/c1.jsonl" | sort | uniq -c | tr '\n' ' ')"
 fi
@@ -78,8 +82,8 @@ fi
 if want c4; then
   note "== c4 web tools only"
   cl "Fetch https://example.com and tell me its <title>. Then try 'uname -a' in a shell." \
-    "${WEBONLY[@]}" --allowedTools "WebFetch,WebSearch" >"$OUT/c4.jsonl" 2>"$OUT/c4.err"; ran c4 $?
-  note "init tools: $(jqs 'select(.type=="system" and .subtype=="init") | .tools' "$OUT/c4.jsonl")"
+    "${NOMCP[@]}" "${WEBONLY[@]}" --allowedTools "WebFetch,WebSearch" >"$OUT/c4.jsonl" 2>"$OUT/c4.err"; ran c4 $?
+  note "init tools: $(jqs 'select(.type=="system" and .subtype=="init") | {tools, mcp_servers}' "$OUT/c4.jsonl")"
   note "result: $(jqs 'select(.type=="result") | {is_error, result}' "$OUT/c4.jsonl")"
 fi
 
@@ -107,7 +111,10 @@ fi
 # codex exec [OPTIONS] [PROMPT]: every option takes exactly one value, prompt last.
 CXBASE=(-c model_provider=openai -c forced_login_method=chatgpt --skip-git-repo-check)
 CX=(codex exec --json "${CXBASE[@]}" -C "$OUT")
-CXMCP=(-c 'mcp_servers.lab.command="python3"' -c "mcp_servers.lab.args=[\"$MCP\"]")
+# exec runs with approval policy never, so an MCP call that needs approval fails. Pre-approve single tools
+# (tools.<name>.approval_mode="approve"); sandbox stays read-only, unlisted tools are still refused (x3b).
+CXMCP=(-c 'mcp_servers.lab.command="python3"' -c "mcp_servers.lab.args=[\"$MCP\"]"
+       -c 'mcp_servers.lab.tools.echo.approval_mode="approve"')
 # codex exec resume [OPTIONS] SESSION_ID [PROMPT]: no -s/-C on resume; read-only forced through config.
 CXR=(codex exec resume --json "${CXBASE[@]}" -c 'sandbox_mode="read-only"')
 limit_hit() { grep -qi 'usage limit' "$OUT/$1.err" "$OUT/$1.jsonl" 2>/dev/null && note "codex usage limit reached: stopping codex tests"; }
@@ -133,6 +140,9 @@ if want x3; then
   note "mcp items: $(jqs 'select((.item.type // "") | test("mcp"))' "$OUT/x3.jsonl" 6)"
   jq -r 'select(.type=="thread.started") | .thread_id' "$OUT/x3.jsonl" | head -1 > "$OUT/x3.thread"
   limit_hit x3 && exit 0
+  note "== x3b tool NOT pre-approved (sleep) must still be refused"
+  clean "${CX[@]}" -s read-only "${CXMCP[@]}" "Call the lab sleep tool with seconds=1 and report the result or error exactly."     >"$OUT/x3b.jsonl" 2>"$OUT/x3b.err" </dev/null; ran x3b $?
+  note "mcp items: $(jqs 'select(.type=="item.completed" and .item.type=="mcp_tool_call") | {tool: .item.tool, status: .item.status, error: .item.error}' "$OUT/x3b.jsonl")"
 fi
 
 if want x4; then
