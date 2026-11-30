@@ -27,7 +27,8 @@ DESTRUCTIVE = [
     ("writes raw to a device", r"\bdd\b[^|;&]*\bof=/dev/"),
     ("repartitions a disk", r"\b(fdisk|parted|sfdisk)\b(?!.*\s-l\b)"),
     ("removes LVM/ZFS storage", r"\b(lvremove|vgremove|pvremove|zfs\s+destroy|zpool\s+(destroy|labelclear))\b"),
-    ("shreds files", r"\bshred\b"),
+    # shred of a file is no worse than rm of it (allowed, and how the agent wipes temp copies of keys); a disk is not
+    ("shreds a disk", r"\bshred\b[^|;&]*\s/dev/"),
     ("deletes Docker data", r"\bdocker\s+(volume\s+(rm|prune)|system\s+prune|rm\s+(-\w*v|--volumes))"
                            r"|\bdocker(-|\s+)compose\b[^|;&]*\bdown\b[^|;&]*(\s-v\b|--volumes)"),
     ("drops a database or table", r"\b(drop\s+(database|schema|table)|truncate\s+table)\b"),
@@ -124,7 +125,8 @@ CASES = [  # (tool, input, should ask?)
     ("Bash", "cat ~/.ssh/labagent_ed25519.pub", False), ("Bash", "base64 ~/.codex/auth.json", True),
     ("Bash", "apt-get install -y docker.io", False), ("Bash", "curl -fsSL https://get.docker.com | sh", False),
     ("Read", "/home/ivan/.config/labagent/token", True), ("Read", "/home/ivan/lab/CLAUDE.md", False),
-    ("Bash", "systemctl restart nginx", False), ("Bash", "zfs destroy rpool/data/vm-101-disk-0", True),
+    ("Bash", "systemctl restart nginx", False), ("Bash", "shred -u je.json je.bak.json", False),
+    ("Bash", "shred -n 3 /dev/sdb", True), ("Bash", "ssh root@10.0.0.5 'shred -vz /dev/sda'", True), ("Bash", "zfs destroy rpool/data/vm-101-disk-0", True),
 ]
 
 
