@@ -88,6 +88,9 @@ run_tool() { info "$*"; "$@" 2>&1 | sed 's/^/      /'; return "${PIPESTATUS[0]}"
 # ---------- agent VM access (installer key; dedicated known_hosts; the remote side gets PATH + no auto-update)
 SSHO=(-i "$KEY" -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 -o LogLevel=ERROR)
 vm()     { ssh "${SSHO[@]}" -o BatchMode=yes "$AGENT_USER@$AGENT_ADDR" "export PATH=\$HOME/.local/bin:\$PATH DISABLE_AUTOUPDATER=1; $*"; }
+# vmcheck ARGS: the repo's CURRENT vm-validate.sh, streamed to the VM (check mode copies nothing, so an old copy
+# on the VM must never be what runs)
+vmcheck() { vm "f=\$(mktemp); cat > \$f; bash \$f $* </dev/null; r=\$?; rm -f \$f; exit \$r" < "$REPO/tools/install/vm-validate.sh"; }
 vm_tty() { local rc=0   # full-screen programs (claude) can leave the terminal in raw mode: always restore it
   ssh -t "${SSHO[@]}" "$AGENT_USER@$AGENT_ADDR" "export PATH=\$HOME/.local/bin:\$PATH DISABLE_AUTOUPDATER=1; $*" </dev/tty >&3 2>&4 || rc=$?
   stty sane </dev/tty 2>/dev/null || true; printf '\n' >&3; return $rc; }
@@ -327,9 +330,9 @@ credentials() {
     "GATEWAY=$GW_DEF" "DNS=${DNS_DEF:-}" | vm 'umask 077; cat > ~/.config/labagent/env' || die "writing the agent env failed"
   ok "CA + env on the VM: $url, TLS verified with the Proxmox CA"
 
-  local tcheck="bash ~/$RDIR/tools/install/vm-validate.sh --token"
+  local tcheck="--token"
   if [ -s "$TOKEN_OUT" ]; then push_token
-  elif vm "$tcheck" >/dev/null 2>&1; then ok "existing token on the VM works (kept)"; return
+  elif vmcheck "$tcheck" >/dev/null 2>&1; then ok "existing token on the VM works (kept)"; return
   else
     warn "the VM has no working Proxmox token, and its secret cannot be read back from Proxmox"
     confirm "Create a new token (the old one stops working)?" y || die "no working token" "bash install-agent.sh --rotate-token"
@@ -337,7 +340,7 @@ credentials() {
       || die "token rotation failed"
     push_token
   fi
-  vm "$tcheck" | sed 's/^/      /' || die "the token does not work from the VM (checks above)" "re-run with --rotate-token"
+  vmcheck "$tcheck" | sed 's/^/      /' || die "the token does not work from the VM (checks above)" "re-run with --rotate-token"
   shred -u "$TOKEN_OUT" 2>/dev/null || rm -f "$TOKEN_OUT"
   ok "token works from the VM; host copy shredded"
 }
@@ -355,8 +358,8 @@ logins() {
     "Codex shows a link and a code: open the link on any device, sign in with ChatGPT, enter the code."
 }
 login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
-  local v="bash ~/$RDIR/tools/install/vm-validate.sh $check" out
-  if out="$(vm "$v" 2>&1)"; then ok "$what: logged in with your subscription (kept)"; return; fi
+  local out
+  if out="$(vmcheck "$check" 2>&1)"; then ok "$what: logged in with your subscription (kept)"; return; fi
   grep 'FAIL' <<<"$out" | sed 's/^ */      /'                    # always show why the check failed
   # Only a missing login is fixed by logging in; any other failure is reported, not answered with a login screen.
   if ! grep -q 'not logged in' <<<"$out"; then warn "$what check failed (lines above), not a login problem"; return; fi
@@ -366,7 +369,7 @@ login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
     confirm "Start the $what login now?" y || { warn "$what login skipped: re-run install-agent.sh later"; return; }
     vm_tty "$cmd" || true
     info "checking the $what login (up to 2 min)"
-    if out="$(vm "$v" 2>&1)"; then ok "$what logged in"; return; fi
+    if out="$(vmcheck "$check" 2>&1)"; then ok "$what logged in"; return; fi
     grep 'FAIL' <<<"$out" | sed 's/^ */      /'
     warn "$what check still fails"
   done
@@ -381,7 +384,7 @@ labradoor() {
 validate() {
   step "Checks"
   VALID=0
-  if vm "bash ~/$RDIR/tools/install/vm-validate.sh" | sed 's/^/    /'; then VALID=1; fi
+  if vmcheck --all | sed 's/^/    /'; then VALID=1; fi
   if [ "$FULLTEST" = 1 ]; then
     info "dev test: creates and deletes test guests in pool agent"
     local other; other="$(guests | awk -F'\t' -v a="$AGENT_VMID" '$5!="agent" && $1!=a && $4!=1 {print $1; exit}')"

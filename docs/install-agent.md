@@ -95,6 +95,7 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | terminal broken (`^?`) after the Claude login session; silent 2-min check looked hung | `stty sane` after every interactive session; "checking…" line |
 | Claude login check failed over ssh ("no stdin data received"): `claude -p` waited for input | `</dev/null`, stderr kept apart from the JSON |
 | asked for bridge/storage with only one possible answer | asks only when there are several candidates |
+| `check` ran an outdated validator left on the VM | checks always run the repo's current `vm-validate.sh`, sent over ssh |
 
 ## Development tests (not needed for installing)
 

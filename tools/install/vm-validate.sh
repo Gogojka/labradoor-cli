@@ -19,7 +19,7 @@ want() { [ "$MODE" = --all ] || [ "$MODE" = "$1" ]; }
 if want --token; then
   ENVF="$HOME/.config/labagent/env"
   if [ ! -r "$ENVF" ]; then bad "$ENVF missing"; else
-    . "$ENVF"; PVE="$HERE/pve"
+    . "$ENVF"; PVE="$HERE/pve"; [ -x "$PVE" ] || PVE="$HOME/.local/bin/pve"   # run from a temp copy: installed helper
     [ -r "$TOKEN_FILE" ] || bad "token file $TOKEN_FILE missing"
     [ -r "$PVE_CACERT" ] || bad "CA file $PVE_CACERT missing"
     if V="$("$PVE" get /version 2>&1)"; then ok "Proxmox API $PVE_URL, TLS verified, version $(jq -r .data.version <<<"$V")"

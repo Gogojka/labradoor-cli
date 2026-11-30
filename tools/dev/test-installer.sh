@@ -78,10 +78,10 @@ args=("$@"); n=${#args[@]}; cmd="${args[$((n-1))]}"; dest="${args[$((n-2))]}"
 echo "ssh $dest :: ${cmd#*DISABLE_AUTOUPDATER=1; }" >> "$CALLS"
 case "$cmd" in
   *"; true") [ ! -f "$FIX/need-key" ] || [ -f "$FIX/key-added" ];;
+  *"--token </dev/null"*) cat > /dev/null; [ -f "$FIX/token-ok" ] || [ -f "$FIX/pushed-token" ];;
   *product_uuid*) cat "$FIX/vm-uuid";;
   *"cat > ~/.config/labagent/token"*) cat > "$FIX/pushed-token";;
   *"cat >"*|*"tar -xzf"*) cat > /dev/null;;
-  *"vm-validate.sh --token"*) [ -f "$FIX/token-ok" ] || [ -f "$FIX/pushed-token" ];;
   *"claude --version"*) echo "2.1.326 (Claude Code)";;
   *"codex --version"*) echo "codex-cli 0.164.0";;
   *) exit 0;;
