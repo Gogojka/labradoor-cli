@@ -93,6 +93,8 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | apt lock on a fresh VM | wait for `cloud-init status --wait` |
 | login offered although Claude was logged in; reason hidden | check output shown; login opened only for "not logged in" |
 | terminal broken (`^?`) after the Claude login session; silent 2-min check looked hung | `stty sane` after every interactive session; "checking…" line |
+| Claude login check failed over ssh ("no stdin data received"): `claude -p` waited for input | `</dev/null`, stderr kept apart from the JSON |
+| asked for bridge/storage with only one possible answer | asks only when there are several candidates |
 
 ## Development tests (not needed for installing)
 

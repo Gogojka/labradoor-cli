@@ -66,6 +66,9 @@ setting() { local k="$1" def="$2" q="$3" v
   elif [ "$HAVE_TTY" = 1 ]; then read -r -p "  $q [$def]: " v </dev/tty || true; v="${v:-$def}"
   else v="$def"; fi
   save "$k" "$v"; }
+# pick VAR "candidates" default question: asks only when there is a real choice (more than one candidate)
+pick() { local k="$1" c="$2" def="$3" q="$4"
+  if [ -z "${!k:-}" ] && [ -z "${SAVED[$k]:-}" ] && [ "$(wc -w <<<"$c")" -le 1 ]; then save "$k" "$def"; else setting "$k" "$def" "$q"; fi; }
 confirm() { local q="$1" def="${2:-y}" a
   [ "$HAVE_TTY" = 1 ] || { [ "$def" = y ]; return; }
   read -r -p "  $q [$( [ "$def" = y ] && echo Y/n || echo y/N )]: " a </dev/tty || true
@@ -105,9 +108,10 @@ preflight() {
   perl -MJSON::PP -e1 2>/dev/null || apt_host perl-modules
   ok "host tools present"
 
-  local br; br="$(ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev") {print $(i+1); exit}}')"
-  [[ "$br" == vmbr* ]] || br="$(ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | grep '^vmbr' | head -1)"
-  setting BRIDGE "${br:-vmbr0}" "Network bridge for the agent and its guests"
+  local br brs; br="$(ip -4 route show default | awk '{for(i=1;i<NF;i++) if($i=="dev") {print $(i+1); exit}}')"
+  brs="$(ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | sed 's/@.*//' | grep '^vmbr' || true)"
+  [[ "$br" == vmbr* ]] || br="$(head -1 <<<"$brs")"
+  pick BRIDGE "$brs" "${br:-vmbr0}" "Network bridge for the agent and its guests ($(tr '\n' ' ' <<<"$brs"))"
   ip link show "$BRIDGE" >/dev/null 2>&1 || die "bridge $BRIDGE not found" "BRIDGE=<name> bash install-agent.sh"
   HOST_CIDR="$(ip -4 -o addr show dev "$BRIDGE" | awk '{print $4; exit}')"; HOST_IP="${HOST_CIDR%/*}"
   [ -n "$HOST_IP" ] || die "the host has no IPv4 address on $BRIDGE" "pick the bridge that carries the LAN: BRIDGE=..."
@@ -118,10 +122,10 @@ preflight() {
   local st; st="$(pvesm status -content images 2>/dev/null | awk 'NR>1 && $3=="active"{print $1}')"
   local def; def="$(grep -xE 'local-lvm|local-zfs' <<<"$st" | head -1)"; def="${def:-$(head -1 <<<"$st")}"
   [ -n "$def" ] || die "no active storage for VM disks" "enable 'Disk image' content on a storage"
-  setting STORAGE "$def" "Storage for VM disks ($(tr '\n' ' ' <<<"$st"))"
+  pick STORAGE "$st" "$def" "Storage for VM disks ($(tr '\n' ' ' <<<"$st"))"
   grep -qx "$STORAGE" <<<"$st" || die "storage $STORAGE cannot hold VM disks" "STORAGE=<one of: $(tr '\n' ' ' <<<"$st")>"
   local dirs; dirs="$(pvesm status 2>/dev/null | awk 'NR>1 && $2=="dir" && $3=="active"{print $1}')"
-  setting SNIP "$(grep -x local <<<"$dirs" || head -1 <<<"$dirs")" "Directory storage for cloud-init snippets"
+  pick SNIP "$dirs" "$(grep -x local <<<"$dirs" || head -1 <<<"$dirs")" "Directory storage for cloud-init snippets ($(tr '\n' ' ' <<<"$dirs"))"
   [ -n "$SNIP" ] || die "no directory storage for cloud-init snippets" "SNIP=<a dir storage>"
   STORE_FREE_GB="$(pvesm status 2>/dev/null | awk -v s="$STORAGE" '$1==s{printf "%d", $6/1048576}')"
   MEM_FREE_MB="$(awk '/MemAvailable/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || true)"

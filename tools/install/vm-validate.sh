@@ -49,14 +49,15 @@ if want --claude; then
     && ok "Claude Code auto-update off" || bad "DISABLE_AUTOUPDATER not set in ~/.claude/settings.json"
   if [ -n "$V" ]; then
     E="$(mktemp)"; echo '{"mcpServers": {}}' > "$E"
+    # stdin from /dev/null: over ssh, claude -p otherwise waits for piped input. stderr apart: only JSON goes to jq.
     OUT="$(env -i HOME="$HOME" PATH="$PATH" USER="$(id -un)" LANG=C.UTF-8 TERM=dumb DISABLE_AUTOUPDATER=1 \
       timeout 120 claude -p "Reply with exactly: ok" --output-format stream-json --verbose \
-      --mcp-config "$E" --strict-mcp-config --tools "" 2>&1)"; rm -f "$E"
+      --mcp-config "$E" --strict-mcp-config --tools "" </dev/null 2>"$E.err")"; ERRTXT="$(head -c 150 "$E.err")"; rm -f "$E" "$E.err"
     SRC="$(jq -r 'select(.type=="system" and .subtype=="init")|.apiKeySource' <<<"$OUT" 2>/dev/null | head -1)"
     ERR="$(jq -r 'select(.type=="result")|.is_error' <<<"$OUT" 2>/dev/null | head -1)"
     if [ "$ERR" = false ] && [ "$SRC" = none ]; then ok "Claude: subscription login works (apiKeySource none)"
     elif [ "$ERR" = false ]; then bad "Claude answers but apiKeySource=$SRC: it would bill an API key"
-    else bad "Claude not logged in ($(grep -v '^{' <<<"$OUT" | head -c 150))"; fi
+    else bad "Claude not logged in (${ERRTXT:-$(grep -v '^{' <<<"$OUT" | head -c 150)})"; fi
   fi
 fi
 
