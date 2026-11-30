@@ -5,6 +5,8 @@
 set -euo pipefail
 . "$HOME/.config/labagent/env"
 NAME="${1:-}"; CORES="${2:-2}"; MEM="${3:-2048}"; DISK="${4:-16}"
+[[ "$CORES$MEM$DISK" =~ ^[0-9]+$ ]] || { echo "CORES, MEM_MB, DISK_GB must be numbers" >&2; exit 2; }
+[ "$DISK" -ge 8 ] || { echo "DISK_GB must be at least 8 (the template's disk; disks only grow)" >&2; exit 2; }
 [[ "$NAME" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo "usage: pve-new-vm NAME [CORES] [MEM_MB] [DISK_GB] (name: a-z 0-9 -)" >&2; exit 2; }
 KEY="$HOME/.ssh/labagent_ed25519.pub"; [ -r "$KEY" ] || { echo "no agent key $KEY (re-run install-agent.sh)" >&2; exit 1; }
 N="/nodes/$PVE_NODE"
@@ -30,5 +32,7 @@ IP=""; for _ in $(seq 1 90); do
     '[.data.result[]?|select(.name!="lo")|."ip-addresses"[]?|select(."ip-address-type"=="ipv4")|."ip-address"]|first // empty' 2>/dev/null || true)"
   [ -n "$IP" ] && break; sleep 4; done
 [ -n "$IP" ] || { echo "VM $ID started but no address after 6 min (check: pve get $N/qemu/$ID/status/current)" >&2; echo "$ID"; exit 1; }
-for _ in $(seq 1 30); do ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new "agent@$IP" true 2>/dev/null && break; sleep 4; done
-echo "$ID $IP"
+for _ in $(seq 1 30); do
+  if ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new "agent@$IP" true 2>/dev/null; then echo "$ID $IP"; exit 0; fi
+  sleep 4; done
+echo "VM $ID at $IP does not accept ssh as agent after 2 min (cloud-init log: console of VM $ID)" >&2; echo "$ID $IP"; exit 1
