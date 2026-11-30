@@ -333,10 +333,11 @@ credentials() {
   local net="${HOST_IP%.*}"
   setting GUEST_IPS dhcp "Static IP range for new guests, outside your router's DHCP pool (e.g. $net.200-$net.249), or dhcp"
   if [ "$GUEST_IPS" != dhcp ]; then
-    [[ "$GUEST_IPS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}-([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && [ "${GUEST_IPS%%-*}" != "${GUEST_IPS#*-}" ] \
-      && [ "${GUEST_IPS%.*}" = "$(cut -d- -f2 <<<"$GUEST_IPS" | sed 's/\.[0-9]*$//')" ] \
+    local a="${GUEST_IPS%%-*}" b="${GUEST_IPS#*-}"
+    [[ "$GUEST_IPS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}-([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && [ "${a%.*}" = "${b%.*}" ] \
+      && [ "${a##*.}" -le "${b##*.}" ] && [ "${b##*.}" -le 254 ] \
       || die "GUEST_IPS '$GUEST_IPS' is not a range like $net.200-$net.249 (same /24)" "GUEST_IPS=a.b.c.X-a.b.c.Y bash install-agent.sh, or GUEST_IPS=dhcp"
-    [ "${GUEST_IPS%.*}" = "$net" ] || warn "range $GUEST_IPS is not in the host's network $HOST_CIDR"
+    [ "${a%.*}" = "$net" ] || warn "range $GUEST_IPS is not in the host's network $HOST_CIDR"
   fi
   printf '%s\n' "# written by install-agent.sh (no secrets)" "PVE_URL=$url" "PVE_NODE=$NODE" \
     'PVE_CACERT=$HOME/.config/labagent/pve-root-ca.pem' 'TOKEN_FILE=$HOME/.config/labagent/token' "POOL=agent" \
@@ -492,7 +493,7 @@ if [ "$MODE" = update ] && [ -z "${LABAGENT_REEXEC:-}" ]; then
   if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
     git -C "$REPO" pull --ff-only || die "git pull failed" "resolve local changes in $REPO"
   else warn "$REPO is not a git clone: update it by hand"; fi
-  ARGS=(--update-clis); [ "$YES" = 1 ] && ARGS+=(-y); [ "$FULLTEST" = 1 ] && ARGS+=(--full-test)
+  ARGS=(--update-clis); for a in "$@"; do [ "$a" = update ] || ARGS+=("$a"); done   # keep every other option
   LABAGENT_REEXEC=1 exec bash "$REPO/install-agent.sh" "${ARGS[@]}"
 fi
 

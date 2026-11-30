@@ -267,6 +267,19 @@ t_revoke() {
   has calls "pct exec 168 -- env K= sh -c [ -f /root/.ssh/authorized_keys ] && sed" && has out "guest 200 is the agent VM"     && has state/install.conf "ALLOW_GUESTS=167,200"
 }
 
+# ---- static range for guests: accepted and written to the VM env
+t_guestips() {
+  reuse_fixture
+  run guestips 0 GUEST_IPS=192.168.1.200-192.168.1.249 || return 1
+  has state/install.conf "GUEST_IPS=192.168.1.200-192.168.1.249"
+}
+t_guestips_bad() {
+  reuse_fixture
+  run guestips_bad 1 GUEST_IPS=192.168.1.200-192.168.2.9 || return 1
+  has out "is not a range like"
+}
+scenario guestips t_guestips
+scenario guestips_bad t_guestips_bad
 scenario allow t_allow
 scenario revoke t_revoke
 scenario onvm t_onvm
