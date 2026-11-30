@@ -4,6 +4,7 @@
 # Runs inside tmux session "lab": closing the terminal leaves the agent working; `lab` again reconnects.
 # Leave it running: Ctrl+b then d.
 set -euo pipefail
+SELF="$(readlink -f "$0")"   # absolute: the host starts us as .local/bin/lab, and we cd away below
 cd "$HOME/lab"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
@@ -14,7 +15,7 @@ if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/nu
     [ $# -eq 0 ] || { echo "The agent is already running: reconnecting. Type your request there."; sleep 2; }
     exec tmux attach-session -t lab
   fi
-  exec tmux new-session -s lab -e LAB_NO_TMUX=1 "$0" "$@"
+  exec tmux new-session -s lab -e LAB_NO_TMUX=1 "$SELF" "$@"
 fi
 [ "${LAB_NO_TMUX:-}" = 1 ] && [ -n "${TMUX:-}" ] || exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"
 # inside tmux: if claude stops with an error (bad option, nothing to continue …) keep the message on screen,
