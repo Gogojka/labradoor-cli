@@ -305,7 +305,7 @@ scenario reuse t_reuse
 t_quick() {
   reuse_fixture
   run quick 0 MODE_ARG=quick LABAGENT_REEXEC=1 || return 1   # no git pull in tests
-  has out "scripts and lab updated on VM 200" && hasnt calls "pve-agent-setup.sh" && hasnt calls "pve-make-template.sh"     && hasnt calls "vm-install-clis.sh" && has calls "setup.sh" && has lab "ivan@192.168.1.203"
+  has out "scripts and lab updated on VM 200" && hasnt calls "pve-agent-setup.sh" && hasnt calls "pve-make-template.sh"     && hasnt calls "vm-install-clis.sh" && has calls "setup.sh" && has lab "ivan@192.168.1.203"     && hasnt calls "/cluster/backup"
 }
 scenario quick t_quick
 scenario fresh t_fresh

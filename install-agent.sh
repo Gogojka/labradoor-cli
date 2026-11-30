@@ -397,8 +397,7 @@ labradoor() {
   step "Agent workspace and Labradoor"
   vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
   ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
-  allow_guests
-  backup_jobs
+  if [ "$MODE" != quick ]; then allow_guests; backup_jobs; fi   # quick: scripts only, no guest access or backup jobs
   # `lab` on the Proxmox host too: opens the agent in the VM over ssh (installer key), so no console login is needed
   local hl="$LAB_BIN_DIR/lab"
   if [ ! -e "$hl" ] || grep -q 'install-agent.sh' "$hl"; then
