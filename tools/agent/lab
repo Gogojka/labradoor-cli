@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lab: start the homelab agent (Claude Code in ~/lab, its runbook, guard hook and tools). Extra args go to claude,
-# e.g. `lab "install n8n"`, `lab --continue`, `lab --new` (another chat), `lab --codex` (a Codex chat). No claude.ai connectors (Spotify, Docs …) and no API keys.
+# e.g. `lab "install n8n"`, `lab --continue`, `lab --new` (another chat), `lab --codex` (Codex as read-only advisor). No claude.ai connectors (Spotify, Docs …) and no API keys.
 # Runs inside tmux session "lab": closing the terminal leaves the agent working; `lab` again reconnects.
 # Leave it running: Ctrl+b then d.
 set -euo pipefail
@@ -40,7 +40,9 @@ if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/nu
 fi
 if [ "$CODEX" = 1 ]; then   # subscription only: no API key may switch it to API billing
   unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY
-  exec codex -c model_provider=openai -c forced_login_method=chatgpt "$@"
+  # advisor only: read-only sandbox, never asks. Its shell is outside the guard hook (Codex hooks cannot ask the
+  # owner and fail open), so it reads and suggests; Claude (`lab`) makes changes, under the guard.
+  exec codex -s read-only -a never -c model_provider=openai -c forced_login_method=chatgpt "$@"
 fi
 [ "${LAB_NO_TMUX:-}" = 1 ] && [ -n "${TMUX:-}" ] || exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"
 # inside tmux: if claude stops with an error (bad option, nothing to continue …) keep the message on screen,

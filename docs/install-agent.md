@@ -109,7 +109,7 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | every small script fix needed the full 10-step `update` | `bash install-agent.sh quick`: git pull, copy scripts + `lab` to the agent VM, nothing else |
 | after an agent session ended abruptly, mouse moves typed garbage into the pve2 shell | host `lab` switches mouse/paste modes off and runs `stty sane` when the session ends |
 | a second chat needed tmux key combos (Ctrl+b c), which did not work for the owner | `lab --new ["request"]` opens another chat as a tmux window; the status bar shows the keys |
-| starting Codex directly meant a long ssh command from pve2 | `lab --codex ["request"]`: Codex chat in its own window, ChatGPT login forced, API keys unset |
+| starting Codex directly meant a long ssh command from pve2; then it asked about every command | `lab --codex ["request"]`: Codex in its own window as a read-only advisor (never asks; Codex hooks cannot ask the owner and fail open, so it does not change things), ChatGPT login forced |
 | two terminals running `lab` always showed the same chat (one tmux session, shared current window) | each terminal attaches through its own grouped view session (removed when it leaves); session `lab` only holds the chats |
 
 ## Development tests (not needed for installing)
