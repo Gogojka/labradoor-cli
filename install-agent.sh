@@ -6,6 +6,7 @@
 #   bash install-agent.sh                install, or resume / repair an existing install (safe to re-run)
 #   bash install-agent.sh update         git pull, update the CLIs to tools/install/versions.env, re-check
 #   bash install-agent.sh check          read-only checks only
+#   bash install-agent.sh quick          git pull, copy the scripts and lab command to the agent VM only (seconds)
 #   bash install-agent.sh --full-test    also run the dev test that creates and deletes test guests
 #   bash install-agent.sh --rotate-token replace the agent's Proxmox token
 #   bash install-agent.sh --allow=167,168 let the agent log in (ssh, root) to these existing guests to change things
@@ -23,7 +24,7 @@ TOKEN_OUT="${LABAGENT_TOKEN_OUT:-/root/labagent-token}"   # where pve-agent-setu
 LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; KEEP_BACKUPS="${KEEP_BACKUPS:-3}"; RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
 MODE=install; FULLTEST=0; ROTATE=0; UPDATE_CLIS=0; YES="${YES:-0}"
 for a in "$@"; do case "$a" in
-  update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
+  update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; quick) MODE=quick;; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
   --update-clis) UPDATE_CLIS=1;; -y|--yes) YES=1;; -h|--help) sed -n '2,17p' "$0"; exit 0;;
   --allow=*) ALLOW_GUESTS="${a#--allow=}"; [[ "$ALLOW_GUESTS" =~ ^(none|[0-9]+(,[0-9]+)*)$ ]] \
                || { echo "--allow=ID,ID,... or --allow=none"; exit 2; };;
@@ -50,7 +51,7 @@ echo "=== $(date -Is) install-agent.sh $* (mode $MODE)" >> "$LOG"
 HAVE_TTY=0; { : </dev/tty; } 2>/dev/null && [ "$YES" != 1 ] && HAVE_TTY=1
 
 # ---------- output
-STEP=0; NSTEPS=10; [ "$MODE" = check ] && NSTEPS=4; CUR=start; WARNINGS=(); DIED=""
+STEP=0; NSTEPS=10; [ "$MODE" = check ] && NSTEPS=4; [ "$MODE" = quick ] && NSTEPS=4; CUR=start; WARNINGS=(); DIED=""
 step() { STEP=$((STEP+1)); CUR="$1"; printf '\n\033[1m[%d/%d] %s\033[0m\n' "$STEP" "$NSTEPS" "$1"; }
 ok()   { printf '  \033[32mok\033[0m  %s\n' "$*"; }
 info() { printf '  ..  %s\n' "$*"; }
@@ -224,13 +225,14 @@ agent_vm() {
     setting AGENT_USER "${AGENT_USER:-agent}" "Login user on VM $id"
     if [ "$(qm status "$id" | awk '{print $2}')" != running ]; then
       [ "$MODE" != check ] || die "VM $id is not running (check mode changes nothing)" "qm start $id, then re-run check"
+      [ "$MODE" != quick ] || die "VM $id is not running" "qm start $id, then re-run quick"
       info "starting VM $id"; qm start "$id" >/dev/null
     fi
     ok "using existing VM $id ($(cut -f3 <<<"$line")), user $AGENT_USER"
     return
   fi
   [ -z "$id" ] || ! vmid_used "$id" || die "VMID $id is used on another node" "choose another AGENT_VMID"
-  [ "$MODE" != check ] || die "no agent VM found" "run without 'check' to create one"
+  [ "$MODE" != check ] && [ "$MODE" != quick ] || die "no agent VM found" "run without '$MODE' to create one"
 
   REUSED=0
   setting AGENT_VMID "${id:-$(pvesh get /cluster/nextid)}" "VMID for the new agent VM"
@@ -313,6 +315,7 @@ deploy_tools() {
     || die "copying tools to the VM failed"
   vm "mkdir -p ~/.local/bin && install -m 755 ~/$RDIR/tools/install/pve ~/.local/bin/pve" || die "installing the pve helper failed"
   ok "tools in ~/$RDIR, pve helper in ~/.local/bin"
+  [ "$MODE" != quick ] || return 0
   vm "UPDATE=$UPDATE_CLIS bash ~/$RDIR/tools/install/vm-install-clis.sh" 2>&1 | sed 's/^/      /' \
     || die "installing the CLIs failed (output above)" "re-run; for apt errors check the VM's network"
   ok "Claude Code and Codex installed (pinned, auto-update off)"
@@ -522,18 +525,25 @@ summary() {
 }
 
 # ======================================================================================================
-if [ "$MODE" = update ] && [ -z "${LABAGENT_REEXEC:-}" ]; then
+if { [ "$MODE" = update ] || [ "$MODE" = quick ]; } && [ -z "${LABAGENT_REEXEC:-}" ]; then
   CUR=update
   if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
     git -C "$REPO" pull --ff-only || die "git pull failed" "resolve local changes in $REPO"
   else warn "$REPO is not a git clone: update it by hand"; fi
-  ARGS=(--update-clis); for a in "$@"; do [ "$a" = update ] || ARGS+=("$a"); done   # keep every other option
+  ARGS=(); [ "$MODE" = update ] && ARGS=(--update-clis)
+  for a in "$@"; do [ "$a" = update ] || ARGS+=("$a"); done   # keep every other option
   LABAGENT_REEXEC=1 exec bash "$REPO/install-agent.sh" "${ARGS[@]}"
 fi
 
 preflight
 if [ "$MODE" = check ]; then
   agent_vm; connect; TEMPLATE_VMID="${SAVED[TEMPLATE_VMID]:-9000}"; validate; summary; exit $?
+fi
+if [ "$MODE" = quick ]; then   # script changes only: no Proxmox setup, template, CLI install or login checks
+  agent_vm; connect; deploy_tools; labradoor
+  printf '
+  Done: scripts and lab updated on VM %s. Full re-check: bash install-agent.sh update
+' "$AGENT_VMID"; exit 0
 fi
 permissions
 template

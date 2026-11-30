@@ -106,6 +106,7 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | asked for bridge/storage with only one possible answer | asks only when there are several candidates |
 | `check` ran an outdated validator left on the VM | checks always run the repo's current `vm-validate.sh`, sent over ssh |
 | `lab` from the host showed only `[exited]`: tmux started the relative path `.local/bin/lab` after `cd ~/lab` | `lab` re-runs itself by absolute path; a claude error now stays on screen until Enter |
+| every small script fix needed the full 10-step `update` | `bash install-agent.sh quick`: git pull, copy scripts + `lab` to the agent VM, nothing else |
 
 ## Development tests (not needed for installing)
 
