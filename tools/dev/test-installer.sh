@@ -117,7 +117,7 @@ run() {   # run NAME EXPECT_EXIT [ENV...]: runs the installer in scenario dir $D
   local name="$1" want="$2" m="" a; shift 2
   for a; do [[ "$a" == MODE_ARG=* ]] && m="${a#MODE_ARG=}"; done
   ( cd "$D" && env PATH="$D/bin:$PATH" FIX="$D/fix" CALLS="$D/calls" TOOLS_DIR="$D/tools" PVE_ETC="$D/etc" \
-      LABAGENT_STATE="$D/state" LABAGENT_TOKEN_OUT="$D/fix/new-token" YES=1 "$@" \
+      LABAGENT_STATE="$D/state" LABAGENT_TOKEN_OUT="$D/fix/new-token" LAB_BIN_DIR="$D" YES=1 "$@" \
       bash "$REPO/install-agent.sh" $m -y </dev/null > "$D/out" 2>&1 ); GOT=$?
   [ "$GOT" = "$want" ] || { echo "    exit $GOT, wanted $want"; tail -15 "$D/out" | sed 's/^/    | /'; return 1; }
 }
@@ -141,7 +141,7 @@ t_reuse() {
   has calls "pve-make-template.sh VMID=9000 REBUILD=1" && hasnt calls "pve-create-agent-vm.sh" \
     && has calls "ssh ivan@192.168.1.203" && hasnt calls "ROTATE=1" && has state/install.conf "AGENT_VMID=200" \
     && has state/install.conf "AGENT_USER=ivan" && has out "existing token on the VM works (kept)" \
-    && has calls "qm guest exec 200" && hasnt calls "qm start"
+    && has calls "qm guest exec 200" && hasnt calls "qm start" && has lab "ivan@192.168.1.203"
 }
 
 # ---- fresh host, static IP: template 9000 built, VM at nextid, token pushed and host copy removed

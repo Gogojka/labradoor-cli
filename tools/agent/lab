@@ -5,4 +5,6 @@ set -euo pipefail
 cd "$HOME/lab"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
+# `lab --b64 <base64>`: request sent from the Proxmox host's `lab` (quoting-safe over ssh)
+if [ "${1:-}" = --b64 ]; then set -- "$(printf '%s' "${2:-}" | base64 -d)"; [ -n "$1" ] || set --; fi
 exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"

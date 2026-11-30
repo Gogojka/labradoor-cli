@@ -18,7 +18,7 @@ T="${TOOLS_DIR:-$REPO/tools/install}"                 # TOOLS_DIR / PVE_ETC / LA
 PVE_ETC="${PVE_ETC:-/etc/pve}"; STATE="${LABAGENT_STATE:-/root/.labradoor-agent}"
 CONF="$STATE/install.conf"; LOG="$STATE/install.log"; KEY="$STATE/id_ed25519"; KH="$STATE/known_hosts"
 TOKEN_OUT="${LABAGENT_TOKEN_OUT:-/root/labagent-token}"   # where pve-agent-setup.sh puts a NEW token secret
-RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
+LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
 MODE=install; FULLTEST=0; ROTATE=0; UPDATE_CLIS=0; YES="${YES:-0}"
 for a in "$@"; do case "$a" in
   update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
@@ -379,6 +379,19 @@ labradoor() {
   step "Agent workspace and Labradoor"
   vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
   ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
+  # `lab` on the Proxmox host too: opens the agent in the VM over ssh (installer key), so no console login is needed
+  local hl="$LAB_BIN_DIR/lab"
+  if [ ! -e "$hl" ] || grep -q 'install-agent.sh' "$hl"; then
+    cat > "$hl" <<EOF
+#!/bin/sh
+# written by install-agent.sh: start the homelab agent in VM $AGENT_VMID (lab, or lab "install n8n")
+S="ssh -t -i $KEY -o UserKnownHostsFile=$KH -o StrictHostKeyChecking=accept-new $AGENT_USER@$AGENT_ADDR"
+[ \$# -eq 0 ] && exec \$S lab
+# the request travels base64-encoded: no quoting problems through ssh
+exec \$S "lab --b64 \$(printf '%s' "\$*" | base64 | tr -d '\\n')"
+EOF
+    chmod 755 "$hl" && ok "command 'lab' on this host opens the agent (VM $AGENT_VMID, $AGENT_ADDR)"
+  else warn "$hl exists and is not ours: not replaced"; fi
   info "Labradoor in the agent VM: not implemented yet (plan step 2), skipped"
 }
 
@@ -399,7 +412,7 @@ summary() {
   printf '\n\033[1mSummary\033[0m\n'
   printf '  %-14s %s\n' "Proxmox" "VE $PVEVER, node $NODE, storage $STORAGE, bridge $BRIDGE" \
     "Agent VM" "$AGENT_VMID at $AGENT_ADDR, user $AGENT_USER$( [ "${REUSED:-0}" = 1 ] && echo ' (existing, reused)')" \
-    "Login" "ssh $AGENT_USER@$AGENT_ADDR, then: lab   (or: lab 'install n8n')" \
+    "Start agent" "lab   (here on the host, or in the VM; e.g. lab 'install n8n')" \
     "Template" "$TEMPLATE_VMID (pool agent; new guests: VMIDs 300-399)" \
     "CLIs" "Claude Code ${cv:-?}, Codex ${xv:-?} (update: bash install-agent.sh update)" \
     "Checks" "$( [ "${VALID:-0}" = 1 ] && echo 'all passed' || echo 'FAILED: see the lines above')" \
