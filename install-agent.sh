@@ -349,15 +349,19 @@ logins() {
     "Codex shows a link and a code: open the link on any device, sign in with ChatGPT, enter the code."
 }
 login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
-  local v="bash ~/$RDIR/tools/install/vm-validate.sh $check"
-  if vm "$v" >/dev/null 2>&1; then ok "$what: logged in with your subscription (kept)"; return; fi
+  local v="bash ~/$RDIR/tools/install/vm-validate.sh $check" out
+  if out="$(vm "$v" 2>&1)"; then ok "$what: logged in with your subscription (kept)"; return; fi
+  grep 'FAIL' <<<"$out" | sed 's/^ */      /'                    # always show why the check failed
+  # Only a missing login is fixed by logging in; any other failure is reported, not answered with a login screen.
+  if ! grep -q 'not logged in' <<<"$out"; then warn "$what check failed (lines above), not a login problem"; return; fi
   for try in 1 2; do
     if [ "$HAVE_TTY" != 1 ]; then warn "$what is not logged in. Later: ssh $AGENT_USER@$AGENT_ADDR, run: $cmd"; return; fi
     printf '\n  %s\n  %s\n' "$what login:" "$howto" >&3
     confirm "Start the $what login now?" y || { warn "$what login skipped: re-run install-agent.sh later"; return; }
     vm_tty "$cmd" || true
-    if vm "$v" >/dev/null 2>&1; then ok "$what logged in"; return; fi
-    warn "$what still not logged in"
+    if out="$(vm "$v" 2>&1)"; then ok "$what logged in"; return; fi
+    grep 'FAIL' <<<"$out" | sed 's/^ */      /'
+    warn "$what check still fails"
   done
 }
 
