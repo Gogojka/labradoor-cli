@@ -18,7 +18,7 @@ sudo -n true 2>/dev/null || { echo "user $(id -un) needs passwordless sudo"; exi
 command -v cloud-init >/dev/null && { timeout 600 cloud-init status --wait >/dev/null 2>&1 || true; }
 echo "apt packages"
 sudo -n DEBIAN_FRONTEND=noninteractive apt-get update -qq
-sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-guest-agent curl jq git python3 nodejs npm \
+sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-guest-agent curl jq git python3 nodejs npm iputils-ping \
   ca-certificates openssh-client >/dev/null
 sudo -n systemctl enable --now qemu-guest-agent >/dev/null 2>&1 || true
 

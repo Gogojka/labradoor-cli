@@ -329,10 +329,19 @@ credentials() {
   [ -z "$hosts" ] || vm "grep -qxF '$hosts' /etc/hosts || echo '$hosts' | sudo -n tee -a /etc/hosts >/dev/null"
   vm 'umask 077; mkdir -p ~/.config/labagent && cat > ~/.config/labagent/pve-root-ca.pem' < "$PVE_ETC/pve-root-ca.pem" \
     || die "copying the CA certificate failed"
+  # Static addresses for the guests the agent creates: a range outside the router's DHCP pool (asked once).
+  local net="${HOST_IP%.*}"
+  setting GUEST_IPS dhcp "Static IP range for new guests, outside your router's DHCP pool (e.g. $net.200-$net.249), or dhcp"
+  if [ "$GUEST_IPS" != dhcp ]; then
+    [[ "$GUEST_IPS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}-([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && [ "${GUEST_IPS%%-*}" != "${GUEST_IPS#*-}" ] \
+      && [ "${GUEST_IPS%.*}" = "$(cut -d- -f2 <<<"$GUEST_IPS" | sed 's/\.[0-9]*$//')" ] \
+      || die "GUEST_IPS '$GUEST_IPS' is not a range like $net.200-$net.249 (same /24)" "GUEST_IPS=a.b.c.X-a.b.c.Y bash install-agent.sh, or GUEST_IPS=dhcp"
+    [ "${GUEST_IPS%.*}" = "$net" ] || warn "range $GUEST_IPS is not in the host's network $HOST_CIDR"
+  fi
   printf '%s\n' "# written by install-agent.sh (no secrets)" "PVE_URL=$url" "PVE_NODE=$NODE" \
     'PVE_CACERT=$HOME/.config/labagent/pve-root-ca.pem' 'TOKEN_FILE=$HOME/.config/labagent/token' "POOL=agent" \
     "STORAGE=$STORAGE" "BRIDGE=$BRIDGE" "TEMPLATE_VMID=$TEMPLATE_VMID" "VMID_MIN=300" "VMID_MAX=399" \
-    "GATEWAY=$GW_DEF" "DNS=${DNS_DEF:-}" | vm 'umask 077; cat > ~/.config/labagent/env' || die "writing the agent env failed"
+    "GATEWAY=$GW_DEF" "DNS=${DNS_DEF:-}" "PREFIX=${HOST_CIDR#*/}" "GUEST_IPS=$GUEST_IPS" | vm 'umask 077; cat > ~/.config/labagent/env' || die "writing the agent env failed"
   ok "CA + env on the VM: $url, TLS verified with the Proxmox CA"
 
   local tcheck="--token"

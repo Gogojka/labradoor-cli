@@ -26,6 +26,7 @@ exists, reuses what works, and continues where an earlier run stopped.
 | `bash install-agent.sh --allow=167,168` | let the agent ssh in (root) to these existing guests to change things inside; Proxmox stays read-only for them; `--allow=none` revokes |
 
 Preset answers (otherwise detected or asked once, then saved in `/root/.labradoor-agent/install.conf`):
+`GUEST_IPS` (static range for guests the agent creates, e.g. `192.168.1.200-192.168.1.249`, or `dhcp`)
 `AGENT_VMID AGENT_NAME AGENT_USER AGENT_IP` (`dhcp` or `a.b.c.d/nn`) `AGENT_GW AGENT_DNS AGENT_CORES AGENT_MEM`
 (MB) `AGENT_DISK` (GB) `STORAGE BRIDGE SNIP TEMPLATE_VMID SSH_PUBKEYS` (file; default: root's `authorized_keys`).
 Example: `AGENT_IP=192.168.1.50/24 bash install-agent.sh -y`.

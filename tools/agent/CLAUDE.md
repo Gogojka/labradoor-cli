@@ -19,7 +19,8 @@ something unrelated to the owner's request, don't; mention it.
   `pve get /cluster/resources type=vm` · `pve get /nodes/$PVE_NODE/qemu/301/status/current` ·
   `pve post /nodes/$PVE_NODE/qemu/301/status/reboot`. Settings: `. ~/.config/labagent/env` (PVE_NODE, BRIDGE, …).
 - `pve-new-vm NAME [CORES] [MEM_MB] [DISK_GB]`: new Debian 13 VM from the template in pool `agent`, VMID 300–399,
-  DHCP, user `agent` with passwordless sudo. Prints `VMID IP`. Then `ssh agent@IP` (key is set up).
+  static IP from the owner's range (`GUEST_IPS` in the env; DHCP if `dhcp`), user `agent` with passwordless sudo.
+  Prints `VMID IP`. Then `ssh agent@IP` (key is set up). Never change a guest's address afterwards without asking.
 - `ask-codex "question"`: second opinion from Codex (read-only, no network). Use it for a plan review, a stuck
   problem or a risky change; not for routine steps. Usage limits are low: if it reports a limit, continue without.
 - Normal shell, sudo in your VM, internet, apt, docker, curl, git.
