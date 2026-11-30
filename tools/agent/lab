@@ -12,6 +12,12 @@ unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_
 if [ "${1:-}" = --b64 ]; then set -- "$(printf '%s' "${2:-}" | base64 -d)"; [ -n "$1" ] || set --; fi
 # `lab --new ["request"]`: a second (third …) chat next to the running one, as its own tmux window
 # `lab --codex ["request"]`: a Codex chat (ChatGPT login) in its own window, as a read-only advisor that never asks.
+# `lab --app`: the Claude-app connection (service lab-app): its status, QR code, first-start questions. Ctrl+b d leaves.
+if [ "${1:-}" = --app ]; then
+  if tmux -L app has-session -t =app 2>/dev/null; then exec tmux -L app attach-session -t =app; fi
+  echo "The Claude-app connection is not running. Start it: systemctl --user restart lab-app; log: journalctl --user -u lab-app"
+  exit 1
+fi
 NEW=0; CODEX=0
 case "${1:-}" in --new) NEW=1; shift;; "--new "*) NEW=1; set -- "${1#--new }";;          # host sends one string
   --codex) CODEX=1; NEW=1; shift;; "--codex "*) CODEX=1; NEW=1; set -- "${1#--codex }";; esac

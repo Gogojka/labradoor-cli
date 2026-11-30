@@ -395,6 +395,9 @@ login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
 
 labradoor() {
   step "Agent workspace and Labradoor"
+  # the Claude-app connection is a user service: lingering lets it run with nobody logged in (root, via guest agent)
+  qm guest exec "$AGENT_VMID" --timeout 30 -- loginctl enable-linger "$AGENT_USER" >/dev/null 2>&1 \
+    || warn "could not enable lingering for $AGENT_USER: the Claude-app connection stops when nobody is logged in"
   vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
   ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
   if [ "$MODE" != quick ]; then allow_guests; backup_jobs; fi   # quick: scripts only, no guest access or backup jobs
