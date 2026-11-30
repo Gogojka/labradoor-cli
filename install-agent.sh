@@ -20,7 +20,7 @@ T="${TOOLS_DIR:-$REPO/tools/install}"                 # TOOLS_DIR / PVE_ETC / LA
 PVE_ETC="${PVE_ETC:-/etc/pve}"; STATE="${LABAGENT_STATE:-/root/.labradoor-agent}"
 CONF="$STATE/install.conf"; LOG="$STATE/install.log"; KEY="$STATE/id_ed25519"; KH="$STATE/known_hosts"
 TOKEN_OUT="${LABAGENT_TOKEN_OUT:-/root/labagent-token}"   # where pve-agent-setup.sh puts a NEW token secret
-LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
+LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; KEEP_BACKUPS="${KEEP_BACKUPS:-3}"; RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
 MODE=install; FULLTEST=0; ROTATE=0; UPDATE_CLIS=0; YES="${YES:-0}"
 for a in "$@"; do case "$a" in
   update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
@@ -468,17 +468,30 @@ backup_jobs() {
   st="$(pvesm status -content backup 2>/dev/null | awk 'NR>1 && $3=="active"{print $1}')"
   pick BACKUP_STORAGE "$st" "$(grep -x local <<<"$st" || head -1 <<<"$st")" "Storage for nightly backups ($(tr '\n' ' ' <<<"$st"))"
   [ -n "$BACKUP_STORAGE" ] || { warn "no storage allows backups: nightly backup not set up (enable 'VZDump backup file' on a storage)"; return 0; }
+  # "comment<TAB>id<TAB>prune" per existing job
   have="$(pvesh get /cluster/backup --output-format json 2>/dev/null | perl -MJSON::PP -0777 -ne \
-    'print join("\n", map { $_->{comment} // "" } @{decode_json($_)})' 2>/dev/null || true)"
+    'print join("\n", map { join("\t", $_->{comment} // "", $_->{id} // "", $_->{"prune-backups"} // "") } @{decode_json($_)})' 2>/dev/null || true)"
   bjob "labradoor-agent: agent VM $AGENT_VMID" --vmid "$AGENT_VMID"
   bjob "labradoor-agent: pool agent" --pool agent
+  # Labradoor itself (upstream installer: container tagged "labradoor"), small, worth a nightly copy
+  local lid; lid="$(guests | awk -F'\t' '$2=="lxc" && $6 ~ /(^|;)labradoor(;|$)/ {print $1; exit}')"
+  [ -z "$lid" ] || bjob "labradoor-agent: Labradoor CT $lid" --vmid "$lid"
 }
 bjob() {   # bjob COMMENT TARGET-ARGS...: create once, identified by its comment
-  local c="$1"; shift
-  if grep -qxF "$c" <<<"$have"; then ok "nightly backup exists: $c"; return; fi
+  local c="$1" row id prune; shift
+  row="$(awk -F'\t' -v c="$c" '$1==c' <<<"$have" | head -1)"
+  if [ -n "$row" ]; then
+    id="$(cut -f2 <<<"$row")"; prune="$(cut -f3 <<<"$row")"
+    # older installs kept 7: on a small system disk that can fill it; keep KEEP_BACKUPS (default 3)
+    if [ -n "$id" ] && [ "$prune" != "keep-last=$KEEP_BACKUPS" ]; then
+      pvesh set "/cluster/backup/$id" --prune-backups "keep-last=$KEEP_BACKUPS" >/dev/null \
+        && ok "backup job now keeps $KEEP_BACKUPS: $c" || warn "could not change retention of: $c"
+    else ok "nightly backup exists: $c"; fi
+    return
+  fi
   pvesh create /cluster/backup --schedule "02:30" --storage "$BACKUP_STORAGE" --mode snapshot --compress zstd \
-    --prune-backups keep-last=7 --enabled 1 --comment "$c" "$@" >/dev/null \
-    && ok "nightly backup 02:30 to $BACKUP_STORAGE, last 7 kept: $c" || warn "could not create the backup job: $c"
+    --prune-backups "keep-last=$KEEP_BACKUPS" --enabled 1 --comment "$c" "$@" >/dev/null \
+    && ok "nightly backup 02:30 to $BACKUP_STORAGE, last $KEEP_BACKUPS kept: $c" || warn "could not create the backup job: $c"
 }
 
 validate() {

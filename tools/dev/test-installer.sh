@@ -47,7 +47,7 @@ F="$FIX"; case "$*" in
   "get /cluster/resources --type vm --output-format json") cat "$F/resources.json";;
   "get /cluster/nextid") echo 100;;
   "get /cluster/backup --output-format json") cat "$F/backup.json" 2>/dev/null || echo "[]";;
-  create\ /cluster/backup*) echo "pvesh $*" >> "$CALLS";;
+  create\ /cluster/backup*|set\ /cluster/backup/*) echo "pvesh $*" >> "$CALLS";;
   *) exit 1;;
 esac
 EOF
@@ -153,7 +153,8 @@ t_reuse() {
     && has calls "ssh ivan@192.168.1.203" && hasnt calls "ROTATE=1" && has state/install.conf "AGENT_VMID=200" \
     && has state/install.conf "AGENT_USER=ivan" && has out "existing token on the VM works (kept)" \
     && has calls "qm guest exec 200" && hasnt calls "qm start" && has lab "ivan@192.168.1.203" \
-    && has calls "--comment labradoor-agent: agent VM 200 --vmid 200" && has calls "--comment labradoor-agent: pool agent --pool agent"
+    && has calls "--comment labradoor-agent: agent VM 200 --vmid 200" && has calls "--comment labradoor-agent: pool agent --pool agent" \
+    && has calls "keep-last=3"
 }
 
 # ---- fresh host, static IP: template 9000 built, VM at nextid, token pushed and host copy removed
@@ -248,7 +249,7 @@ t_onvm() {
 
 # ---- --allow=167: key + sshd set up in CT 167 via pct exec, guest list and ssh config written on the VM; 168 untouched
 reuse_fixture() {
-  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","node":"pve2","status":"running"}'       '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}' > "$D/fix/resources.json"
+  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","node":"pve2","status":"running"}'       '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}'       '{"vmid":100,"type":"lxc","name":"labradoor","tags":"labradoor","node":"pve2","status":"running"}' > "$D/fix/resources.json"
   printf 'name: labradoor-agent
 ciuser: ivan
 smbios1: uuid=AAAA-1111
@@ -262,7 +263,7 @@ cicustom: vendor=local:snippets/agent-vendor.yaml
 t_allow() {
   reuse_fixture
   run allow 0 ALLOW_GUESTS=167 || return 1
-  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && hasnt calls "pct exec 168"     && has fix/guests-file "167 media 192.168.1.167 root" && has fix/ssh-guests "167 media 192.168.1.167 root"     && has state/install.conf "ALLOW_GUESTS=167"
+  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && hasnt calls "pct exec 168"     && has fix/guests-file "167 media 192.168.1.167 root" && has fix/ssh-guests "167 media 192.168.1.167 root"     && has state/install.conf "ALLOW_GUESTS=167" && has calls "--comment labradoor-agent: Labradoor CT 100 --vmid 100"
 }
 # ---- narrowing the list revokes the dropped guest; the agent VM itself is never opened
 t_revoke() {
@@ -287,9 +288,11 @@ scenario guestips_bad t_guestips_bad
 # ---- backup jobs already there (by comment): not created twice
 t_backupexists() {
   reuse_fixture
-  echo '[{"comment":"labradoor-agent: agent VM 200"},{"comment":"labradoor-agent: pool agent"},{"comment":"mine"}]' > "$D/fix/backup.json"
+  echo '[{"comment":"labradoor-agent: agent VM 200","id":"backup-a","prune-backups":"keep-last=7"},{"comment":"labradoor-agent: pool agent","id":"backup-b","prune-backups":"keep-last=3"},{"comment":"mine","id":"x"}]' > "$D/fix/backup.json"
   run backupexists 0 || return 1
-  hasnt calls "create /cluster/backup" && has out "nightly backup exists: labradoor-agent: pool agent"
+  hasnt calls "create /cluster/backup --schedule 02:30 --storage local --mode snapshot --compress zstd --prune-backups keep-last=3 --enabled 1 --comment labradoor-agent: agent" \
+    && has calls "set /cluster/backup/backup-a --prune-backups keep-last=3" && hasnt calls "set /cluster/backup/backup-b" \
+    && has out "nightly backup exists: labradoor-agent: pool agent"
 }
 scenario backupexists t_backupexists
 scenario allow t_allow
