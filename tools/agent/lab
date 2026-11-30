@@ -26,9 +26,12 @@ if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/nu
     else [ $# -eq 0 ] || { echo "The agent is already running: reconnecting. Type your request there (or: lab --new \"…\")."; sleep 2; }; fi
   else
     tmux new-session -d -s lab -e LAB_NO_TMUX=1 "$SELF" "$@"
-    tmux set-option -t =lab status-right ' new chat: lab --new | codex: lab --codex | next: Ctrl+b n | leave: Ctrl+b d ' >/dev/null
-    tmux set-option -t =lab status-right-length 80 >/dev/null
   fi
+  # global (the per-terminal views below are sessions of their own); tmux on this VM is only used by lab.
+  # Ctrl held for the second key works too: Ctrl+b Ctrl+n is as good as Ctrl+b n.
+  tmux set-option -g status-right ' all chats: Ctrl+b w | next: Ctrl+b n | leave: Ctrl+b d ' >/dev/null
+  tmux set-option -g status-right-length 80 >/dev/null
+  tmux bind-key C-n next-window \; bind-key C-p previous-window \; bind-key C-w choose-tree -Zw \; bind-key C-d detach-client
   V="lab-view-$$"
   tmux new-session -d -t =lab -s "$V"
   [ -z "$WIN" ] || tmux select-window -t "=$V:$WIN"
