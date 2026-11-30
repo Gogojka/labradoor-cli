@@ -51,7 +51,7 @@ echo "=== $(date -Is) install-agent.sh $* (mode $MODE)" >> "$LOG"
 HAVE_TTY=0; { : </dev/tty; } 2>/dev/null && [ "$YES" != 1 ] && HAVE_TTY=1
 
 # ---------- output
-STEP=0; NSTEPS=10; [ "$MODE" = check ] && NSTEPS=4; [ "$MODE" = quick ] && NSTEPS=4; CUR=start; WARNINGS=(); DIED=""
+STEP=0; NSTEPS=10; [ "$MODE" = check ] && NSTEPS=4; [ "$MODE" = quick ] && NSTEPS=5; CUR=start; WARNINGS=(); DIED=""
 step() { STEP=$((STEP+1)); CUR="$1"; printf '\n\033[1m[%d/%d] %s\033[0m\n' "$STEP" "$NSTEPS" "$1"; }
 ok()   { printf '  \033[32mok\033[0m  %s\n' "$*"; }
 info() { printf '  ..  %s\n' "$*"; }
@@ -415,7 +415,6 @@ exit \$rc
 EOF
     chmod 755 "$hl" && ok "command 'lab' on this host opens the agent (VM $AGENT_VMID, $AGENT_ADDR)"
   else warn "$hl exists and is not ours: not replaced"; fi
-  info "Labradoor in the agent VM: not implemented yet (plan step 2), skipped"
 }
 
 # ---------- existing guests the owner opened to the agent (ssh as root inside; Proxmox rights unchanged)
