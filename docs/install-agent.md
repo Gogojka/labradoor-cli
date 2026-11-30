@@ -108,6 +108,7 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | `lab` from the host showed only `[exited]`: tmux started the relative path `.local/bin/lab` after `cd ~/lab` | `lab` re-runs itself by absolute path; a claude error now stays on screen until Enter |
 | every small script fix needed the full 10-step `update` | `bash install-agent.sh quick`: git pull, copy scripts + `lab` to the agent VM, nothing else |
 | after an agent session ended abruptly, mouse moves typed garbage into the pve2 shell | host `lab` switches mouse/paste modes off and runs `stty sane` when the session ends |
+| a second chat needed tmux key combos (Ctrl+b c), which did not work for the owner | `lab --new ["request"]` opens another chat as a tmux window; the status bar shows the keys |
 
 ## Development tests (not needed for installing)
 
