@@ -23,6 +23,10 @@ something unrelated to the owner's request, don't; mention it.
   Prints `VMID IP`. Then `ssh agent@IP` (key is set up). Never change a guest's address afterwards without asking.
 - `ask-codex "question"`: second opinion from Codex (read-only, no network). Use it for a plan review, a stuck
   problem or a risky change; not for routine steps. Usage limits are low: if it reports a limit, continue without.
+- `ask-codex --design "task"`: Codex as designer, for anything that should look good (dashboards, themes, pages,
+  styles, icons). The owner prefers Codex's design work. Copy the current files into `~/design` first; Codex writes
+  its result there (it can't write elsewhere or reach the network). Review it, then deploy it yourself (backup
+  first) and show the owner. When the owner says "ask Codex" or "have Codex design", use this.
 - Normal shell, sudo in your VM, internet, apt, docker, curl, git.
 
 ## How to deploy a service ("install X")
