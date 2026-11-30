@@ -8,6 +8,8 @@
 #   bash install-agent.sh check          read-only checks only
 #   bash install-agent.sh --full-test    also run the dev test that creates and deletes test guests
 #   bash install-agent.sh --rotate-token replace the agent's Proxmox token
+#   bash install-agent.sh --allow=167,168 let the agent log in (ssh, root) to these existing guests to change things
+#                                        inside them; Proxmox stays read-only for them. --allow=none revokes all.
 #   -y / YES=1                           take detected defaults, ask nothing
 # Answers can be preset: AGENT_VMID AGENT_NAME AGENT_USER AGENT_IP(dhcp|a.b.c.d/nn) AGENT_GW AGENT_DNS AGENT_CORES
 # AGENT_MEM(MB) AGENT_DISK(GB) STORAGE BRIDGE SNIP TEMPLATE_VMID SSH_PUBKEYS(file). They are saved in
@@ -22,7 +24,9 @@ LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; RDIR='.local/share/labradoor-agent
 MODE=install; FULLTEST=0; ROTATE=0; UPDATE_CLIS=0; YES="${YES:-0}"
 for a in "$@"; do case "$a" in
   update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
-  --update-clis) UPDATE_CLIS=1;; -y|--yes) YES=1;; -h|--help) sed -n '2,15p' "$0"; exit 0;;
+  --update-clis) UPDATE_CLIS=1;; -y|--yes) YES=1;; -h|--help) sed -n '2,17p' "$0"; exit 0;;
+  --allow=*) ALLOW_GUESTS="${a#--allow=}"; [[ "$ALLOW_GUESTS" =~ ^(none|[0-9]+(,[0-9]+)*)$ ]] \
+               || { echo "--allow=ID,ID,... or --allow=none"; exit 2; };;
   *) echo "unknown argument: $a (see --help)"; exit 2;; esac; done
 
 # Right machine, right user: checked before anything is written. The usual mistake is running it in the agent VM.
@@ -80,7 +84,8 @@ guests() { pvesh get /cluster/resources --type vm --output-format json | perl -M
 vmid_used() { local f; guests | awk -F'\t' -v id="$1" '$1==id{f=1} END{exit !f}' && return 0
   for f in "$PVE_ETC"/nodes/*/qemu-server/"$1".conf "$PVE_ETC"/nodes/*/lxc/"$1".conf; do [ -e "$f" ] && return 0; done; return 1; }
 qmconf() { qm config "$AGENT_VMID" 2>/dev/null | sed -n "s/^$1: //p" || true; }
-vm_ip() { qm guest cmd "$AGENT_VMID" network-get-interfaces 2>/dev/null | perl -MJSON::PP -0777 -ne '
+vm_ip() { qm_ip "$AGENT_VMID"; }
+qm_ip() { qm guest cmd "$1" network-get-interfaces 2>/dev/null | perl -MJSON::PP -0777 -ne '
   for my $i (@{decode_json($_)}) { next if $i->{name} =~ /^(lo|docker|br-|veth)/;
     for (@{$i->{"ip-addresses"}||[]}) { if ($_->{"ip-address-type"} eq "ipv4") { print $_->{"ip-address"}; exit } } }' 2>/dev/null || true; }
 run_tool() { info "$*"; "$@" 2>&1 | sed 's/^/      /'; return "${PIPESTATUS[0]}"; }
@@ -379,6 +384,7 @@ labradoor() {
   step "Agent workspace and Labradoor"
   vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
   ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
+  allow_guests
   # `lab` on the Proxmox host too: opens the agent in the VM over ssh (installer key), so no console login is needed
   local hl="$LAB_BIN_DIR/lab"
   if [ ! -e "$hl" ] || grep -q 'install-agent.sh' "$hl"; then
@@ -393,6 +399,56 @@ EOF
     chmod 755 "$hl" && ok "command 'lab' on this host opens the agent (VM $AGENT_VMID, $AGENT_ADDR)"
   else warn "$hl exists and is not ours: not replaced"; fi
   info "Labradoor in the agent VM: not implemented yet (plan step 2), skipped"
+}
+
+# ---------- existing guests the owner opened to the agent (ssh as root inside; Proxmox rights unchanged)
+GUEST_SCRIPT='set -e
+if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server >/dev/null
+  elif command -v apk >/dev/null 2>&1; then apk add -q openssh && rc-update add sshd default >/dev/null && rc-service sshd start >/dev/null
+  else echo "no sshd and no apt/apk to install it"; exit 3; fi
+fi
+mkdir -p /root/.ssh && chmod 700 /root/.ssh && touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
+grep -qxF "$K" /root/.ssh/authorized_keys || echo "$K" >> /root/.ssh/authorized_keys
+systemctl enable --now ssh >/dev/null 2>&1 || systemctl enable --now sshd >/dev/null 2>&1 || service ssh start >/dev/null 2>&1 || true'
+REVOKE_SCRIPT='[ -f /root/.ssh/authorized_keys ] && sed -i "/ labagent@/d" /root/.ssh/authorized_keys; true'
+guest_run() {   # guest_run TYPE ID SCRIPT K -> runs SCRIPT as root inside the guest (pct exec / guest agent)
+  if [ "$1" = lxc ]; then pct exec "$2" -- env K="$4" sh -c "$3"
+  else qm guest exec "$2" --timeout 300 -- env K="$4" sh -c "$3" | perl -MJSON::PP -0777 -ne \
+      '$j=decode_json($_); print $j->{"out-data"}//""; print $j->{"err-data"}//""; exit($j->{exitcode}//1)'; fi; }
+guest_ip() {
+  if [ "$1" = lxc ]; then pct exec "$2" -- sh -c "ip -4 -o addr show scope global | awk '{print \$4}' | cut -d/ -f1 | head -1" 2>/dev/null || true
+  else qm_ip "$2"; fi; }
+allow_guests() {
+  local want="${ALLOW_GUESTS:-${SAVED[ALLOW_GUESTS]:-}}" before="${SAVED[ALLOW_GUESTS]:-}" pub id line type name st ip rows=""
+  [ -n "$want$before" ] || return 0
+  [ "$want" = none ] && want=""
+  pub="$(vm 'cat ~/.ssh/labagent_ed25519.pub')" || die "agent key missing on the VM"
+  for id in ${before//,/ }; do   # revoked: in the old list, not in the new one
+    [[ ",$want," == *",$id,"* ]] && continue
+    line="$(guests | awk -F'\t' -v id="$id" '$1==id')"; [ -n "$line" ] || continue
+    if guest_run "$(cut -f2 <<<"$line")" "$id" "$REVOKE_SCRIPT" "" >/dev/null 2>&1; then ok "guest $id: agent access removed"
+    else warn "guest $id: could not remove the agent key (guest stopped?)"; fi
+  done
+  for id in ${want//,/ }; do
+    line="$(guests | awk -F'\t' -v id="$id" '$1==id')"
+    [ -n "$line" ] || { warn "guest $id not found: skipped"; continue; }
+    type="$(cut -f2 <<<"$line")"; name="$(cut -f3 <<<"$line")"; st="$(cut -f8 <<<"$line")"
+    { [ "$id" != "$AGENT_VMID" ] && [ "$(cut -f4 <<<"$line")" != 1 ]; } || { warn "guest $id is the agent VM or a template: skipped"; continue; }
+    [ "$(cut -f7 <<<"$line")" = "$NODE" ] || { warn "guest $id is on node $(cut -f7 <<<"$line"): run the installer there"; continue; }
+    [ "$st" = running ] || { warn "guest $id ($name) is not running: skipped (start it, re-run)"; continue; }
+    if ! guest_run "$type" "$id" "$GUEST_SCRIPT" "$pub" 2>&1 | sed 's/^/      /'; then
+      warn "guest $id ($name): could not set up ssh access$( [ "$type" = qemu ] && echo ' (needs qemu-guest-agent running in it)')"; continue; fi
+    ip="$(guest_ip "$type" "$id")"
+    [ -n "$ip" ] || { warn "guest $id ($name): key added but no IPv4 address found"; continue; }
+    rows+="$id $name $ip root"$'\n'; ok "guest $id ($name, $ip): agent can ssh in as root"
+  done
+  save ALLOW_GUESTS "${want:-none}"
+  # the VM's list + ssh config section, rewritten every run (empty list = no access)
+  printf '%s' "$rows" | vm 'umask 077; cat > ~/.config/labagent/guests' || die "writing the guest list failed"
+  printf '%s' "$rows" | vm 'c=~/.ssh/config; touch $c; sed -i "/^# BEGIN labagent guests/,/^# END labagent guests/d" $c
+    { echo "# BEGIN labagent guests"; while read -r id n ip u; do [ -n "$ip" ] && printf "Host %s %s\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/labagent_ed25519\n  StrictHostKeyChecking accept-new\n" "$n" "$ip" "$ip"; done; echo "# END labagent guests"; } >> $c' \
+    || die "writing the ssh config failed"
 }
 
 validate() {

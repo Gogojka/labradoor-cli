@@ -59,6 +59,11 @@ case "$1" in
                       exec) touch "$F/key-added"; echo '{"exitcode" : 0, "exited" : 1}';; esac;;
 esac
 EOF
+  cat > "$B/pct" <<'EOF'
+#!/bin/bash
+echo "pct $*" >> "$CALLS"
+case "$1" in exec) case "$*" in *"ip -4 -o addr"*) echo "192.168.1.$2";; *) cat > /dev/null;; esac;; esac
+EOF
   cat > "$B/ping" <<'EOF'
 #!/bin/bash
 for a; do :; done; grep -qx "$a" "$FIX/ping-used" 2>/dev/null
@@ -79,6 +84,9 @@ echo "ssh $dest :: ${cmd#*DISABLE_AUTOUPDATER=1; }" >> "$CALLS"
 case "$cmd" in
   *"; true") [ ! -f "$FIX/need-key" ] || [ -f "$FIX/key-added" ];;
   *"--token </dev/null"*) cat > /dev/null; [ -f "$FIX/token-ok" ] || [ -f "$FIX/pushed-token" ];;
+  *"cat ~/.ssh/labagent_ed25519.pub"*) echo "ssh-ed25519 AAAAtest labagent@vm";;
+  *"cat > ~/.config/labagent/guests"*) cat > "$FIX/guests-file";;
+  *"BEGIN labagent guests"*) cat > "$FIX/ssh-guests";;
   *product_uuid*) cat "$FIX/vm-uuid";;
   *"cat > ~/.config/labagent/token"*) cat > "$FIX/pushed-token";;
   *"cat >"*|*"tar -xzf"*) cat > /dev/null;;
@@ -234,6 +242,33 @@ t_onvm() {
     && [ ! -d "$D/state" ]
 }
 
+# ---- --allow=167: key + sshd set up in CT 167 via pct exec, guest list and ssh config written on the VM; 168 untouched
+reuse_fixture() {
+  res "${EXISTING[@]}" '{"vmid":200,"type":"qemu","name":"labradoor-agent","node":"pve2","status":"running"}'       '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve2"}' > "$D/fix/resources.json"
+  printf 'name: labradoor-agent
+ciuser: ivan
+smbios1: uuid=AAAA-1111
+' > "$D/fix/qm-200.conf"
+  printf 'name: debian13-template
+template: 1
+cicustom: vendor=local:snippets/agent-vendor.yaml
+' > "$D/fix/qm-9000.conf"
+  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"; touch "$D/fix/token-ok" "$D/fix/pve-token-exists"
+}
+t_allow() {
+  reuse_fixture
+  run allow 0 ALLOW_GUESTS=167 || return 1
+  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && hasnt calls "pct exec 168"     && has fix/guests-file "167 media 192.168.1.167 root" && has fix/ssh-guests "167 media 192.168.1.167 root"     && has state/install.conf "ALLOW_GUESTS=167"
+}
+# ---- narrowing the list revokes the dropped guest; the agent VM itself is never opened
+t_revoke() {
+  reuse_fixture; mkdir -p "$D/state"; echo "ALLOW_GUESTS=167,168" > "$D/state/install.conf"
+  run revoke 0 ALLOW_GUESTS=167,200 || return 1
+  has calls "pct exec 168 -- env K= sh -c [ -f /root/.ssh/authorized_keys ] && sed" && has out "guest 200 is the agent VM"     && has state/install.conf "ALLOW_GUESTS=167,200"
+}
+
+scenario allow t_allow
+scenario revoke t_revoke
 scenario onvm t_onvm
 scenario staleid t_staleid
 scenario checkmode t_checkmode

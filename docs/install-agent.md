@@ -23,6 +23,7 @@ exists, reuses what works, and continues where an earlier run stopped.
 | `bash install-agent.sh check` | read-only checks only |
 | `bash install-agent.sh --full-test` | also the dev test that creates and deletes test guests |
 | `bash install-agent.sh --rotate-token` | replace the agent's Proxmox token |
+| `bash install-agent.sh --allow=167,168` | let the agent ssh in (root) to these existing guests to change things inside; Proxmox stays read-only for them; `--allow=none` revokes |
 
 Preset answers (otherwise detected or asked once, then saved in `/root/.labradoor-agent/install.conf`):
 `AGENT_VMID AGENT_NAME AGENT_USER AGENT_IP` (`dhcp` or `a.b.c.d/nn`) `AGENT_GW AGENT_DNS AGENT_CORES AGENT_MEM`

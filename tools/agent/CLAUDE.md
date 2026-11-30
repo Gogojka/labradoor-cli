@@ -35,9 +35,12 @@ something unrelated to the owner's request, don't; mention it.
 7. Update `inventory.md` (VMID, name, IP, service, port, compose path, date) and report: URL, where the login is,
    how to undo. Exposure (domain, reverse proxy, internet) is a separate, owner-approved step.
 
-## Existing guests
-Read-only through the API. To change a service inside an existing guest you need the owner to have added your key
-(`~/.ssh/labagent_ed25519.pub`) to it. Snapshot first if you can, change the minimum, verify, report.
+## Existing guests (not yours)
+Read-only through the API: you cannot start, stop, reconfigure, snapshot or delete them. The owner can open some of
+them to you (`install-agent.sh --allow=…`): they are listed in `~/.config/labagent/guests` (`VMID name IP user`) and
+`ssh <name>` logs you in as root. Inside them: back up what you change first (`cp -a FILE FILE.bak-$(date +%F)`, or
+`docker compose` files and volumes), change the minimum, verify the service, report what changed and how to undo it.
+Guests not in that list: read through the API only, and tell the owner what you would change.
 
 ## Troubleshooting
 Look before changing: `pve get …/status/current`, `journalctl -u`, `docker logs`, `ss -tlnp`, `df -h`. Fix root
