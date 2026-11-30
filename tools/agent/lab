@@ -16,4 +16,12 @@ if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/nu
   fi
   exec tmux new-session -s lab -e LAB_NO_TMUX=1 "$0" "$@"
 fi
-exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"
+[ "${LAB_NO_TMUX:-}" = 1 ] && [ -n "${TMUX:-}" ] || exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"
+# inside tmux: if claude stops with an error (bad option, nothing to continue …) keep the message on screen,
+# otherwise the tmux window closes at once and only "[exited]" is left
+rc=0; claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  printf '\nlab: claude stopped (exit %s). Plain `lab` then /resume picks an earlier conversation.\nPress Enter to close. ' "$rc"
+  read -r _ || true
+fi
+exit "$rc"
