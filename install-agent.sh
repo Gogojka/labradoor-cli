@@ -303,7 +303,7 @@ add_key_via_agent() {   # existing VM: authorize the installer key through the g
 # ======================================================================================================
 deploy_tools() {
   step "Tools and CLIs on the agent VM"
-  tar -C "$REPO" --exclude=results -czf - tools/install tools/dev \
+  tar -C "$REPO" --exclude=results --exclude=__pycache__ -czf - tools/install tools/agent tools/dev \
     | vm "rm -rf ~/$RDIR.new && mkdir -p ~/$RDIR.new && tar -xzf - -C ~/$RDIR.new && rm -rf ~/$RDIR && mv ~/$RDIR.new ~/$RDIR" \
     || die "copying tools to the VM failed"
   vm "mkdir -p ~/.local/bin && install -m 755 ~/$RDIR/tools/install/pve ~/.local/bin/pve" || die "installing the pve helper failed"
@@ -376,9 +376,10 @@ login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
 }
 
 labradoor() {
-  step "Agent configuration and Labradoor"
+  step "Agent workspace and Labradoor"
+  vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
+  ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
   info "Labradoor in the agent VM: not implemented yet (plan step 2), skipped"
-  info "guard hook, runbook and ask-codex: plan step 1, added here when built"
 }
 
 validate() {
@@ -398,7 +399,7 @@ summary() {
   printf '\n\033[1mSummary\033[0m\n'
   printf '  %-14s %s\n' "Proxmox" "VE $PVEVER, node $NODE, storage $STORAGE, bridge $BRIDGE" \
     "Agent VM" "$AGENT_VMID at $AGENT_ADDR, user $AGENT_USER$( [ "${REUSED:-0}" = 1 ] && echo ' (existing, reused)')" \
-    "Login" "ssh $AGENT_USER@$AGENT_ADDR" \
+    "Login" "ssh $AGENT_USER@$AGENT_ADDR, then: lab   (or: lab 'install n8n')" \
     "Template" "$TEMPLATE_VMID (pool agent; new guests: VMIDs 300-399)" \
     "CLIs" "Claude Code ${cv:-?}, Codex ${xv:-?} (update: bash install-agent.sh update)" \
     "Checks" "$( [ "${VALID:-0}" = 1 ] && echo 'all passed' || echo 'FAILED: see the lines above')" \

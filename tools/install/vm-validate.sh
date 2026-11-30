@@ -72,5 +72,11 @@ if [ "$MODE" = --all ]; then
   env | grep -qE '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)=' \
     && warn "API-key variables in this shell: CLIs run without them, but remove them" || ok "no API-key variables"
   command -v pve >/dev/null && ok "pve helper on PATH" || warn "pve helper not on PATH"
+  if [ -f "$HOME/lab/.claude/guard.py" ]; then
+    G="$(python3 "$HOME/lab/.claude/guard.py" --selftest 2>&1 | tail -1)"
+    grep -q ' 0 failed' <<<"$G" && ok "guard hook: $G" || bad "guard hook: $G"
+    for c in lab ask-codex pve-new-vm; do command -v "$c" >/dev/null || bad "$c not on PATH"; done
+    [ -r "$HOME/.ssh/labagent_ed25519.pub" ] && ok "agent workspace ~/lab, commands, guest ssh key" || bad "agent ssh key missing"
+  else warn "agent workspace ~/lab not set up yet (install-agent.sh step 9)"; fi
 fi
 [ "$FAILS" = 0 ]

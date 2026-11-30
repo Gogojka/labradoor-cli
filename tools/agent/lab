@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# lab: start the homelab agent (Claude Code in ~/lab, its runbook, guard hook and tools). Extra args go to claude,
+# e.g. `lab "install n8n"` or `lab --continue`. No claude.ai connectors (Spotify, Docs …) and no API keys.
+set -euo pipefail
+cd "$HOME/lab"
+export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
+exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"

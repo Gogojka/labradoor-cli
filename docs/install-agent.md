@@ -1,5 +1,7 @@
 # Installing the AI sysadmin agent
 
+After installing: `ssh <user>@<agent VM>`, then `lab` (or `lab "install n8n"`).
+
 One command on the Proxmox host sets up everything: Proxmox permissions and token, a Debian 13 template, the agent
 VM, Claude Code and Codex in it, the subscription logins, and checks. Upstream's `install.sh` (Labradoor itself in a
 container) is separate and unchanged.
@@ -52,7 +54,10 @@ Example: `AGENT_IP=192.168.1.50/24 bash install-agent.sh -y`.
    the VM, then shredded on the host. A working token on the VM is kept; a missing one is replaced only after asking.
 8. **Logins**: kept if they work. Otherwise a guided session: `claude` → `/login` (subscription), and
    `codex login --device-auth` (link + code on any device). These run on the terminal directly, outside the log.
-9. **Agent configuration / Labradoor**: placeholders until plan steps 1–2 exist.
+9. **Agent workspace**: `tools/agent/setup.sh` on the VM: `~/lab` with the runbook (`CLAUDE.md`), settings (tools
+   allowed, no prompts) and the `guard` hook that asks before the three safeguards; `inventory.md`/`notes/` (kept);
+   the agent's own ssh key for guests it creates; commands `lab` (start the agent), `pve-new-vm`, `ask-codex`.
+   Labradoor itself: plan step 2.
 10. **Checks**: `vm-validate.sh` (read-only): API + TLS, token rights on the pool, every guest outside the pool
     read-only, template, CLI versions, auto-update off, subscription logins (`apiKeySource: none`), no API keys.
 
