@@ -37,6 +37,7 @@ EOF
 echo "Name Type Status Total Used Available %"
 case "$*" in
   "status -content images") echo "local-lvm lvmthin active 400000000 100000000 300000000 25%";;
+  "status -content backup") echo "local dir active 100000000 10000000 90000000 10%";;
   status) echo "local dir active 100000000 10000000 90000000 10%"; echo "local-lvm lvmthin active 400000000 100000000 300000000 25%";;
 esac
 EOF
@@ -45,6 +46,8 @@ EOF
 F="$FIX"; case "$*" in
   "get /cluster/resources --type vm --output-format json") cat "$F/resources.json";;
   "get /cluster/nextid") echo 100;;
+  "get /cluster/backup --output-format json") cat "$F/backup.json" 2>/dev/null || echo "[]";;
+  create\ /cluster/backup*) echo "pvesh $*" >> "$CALLS";;
   *) exit 1;;
 esac
 EOF
@@ -149,7 +152,8 @@ t_reuse() {
   has calls "pve-make-template.sh VMID=9000 REBUILD=1" && hasnt calls "pve-create-agent-vm.sh" \
     && has calls "ssh ivan@192.168.1.203" && hasnt calls "ROTATE=1" && has state/install.conf "AGENT_VMID=200" \
     && has state/install.conf "AGENT_USER=ivan" && has out "existing token on the VM works (kept)" \
-    && has calls "qm guest exec 200" && hasnt calls "qm start" && has lab "ivan@192.168.1.203"
+    && has calls "qm guest exec 200" && hasnt calls "qm start" && has lab "ivan@192.168.1.203" \
+    && has calls "--comment labradoor-agent: agent VM 200 --vmid 200" && has calls "--comment labradoor-agent: pool agent --pool agent"
 }
 
 # ---- fresh host, static IP: template 9000 built, VM at nextid, token pushed and host copy removed
@@ -280,6 +284,14 @@ t_guestips_bad() {
 }
 scenario guestips t_guestips
 scenario guestips_bad t_guestips_bad
+# ---- backup jobs already there (by comment): not created twice
+t_backupexists() {
+  reuse_fixture
+  echo '[{"comment":"labradoor-agent: agent VM 200"},{"comment":"labradoor-agent: pool agent"},{"comment":"mine"}]' > "$D/fix/backup.json"
+  run backupexists 0 || return 1
+  hasnt calls "create /cluster/backup" && has out "nightly backup exists: labradoor-agent: pool agent"
+}
+scenario backupexists t_backupexists
 scenario allow t_allow
 scenario revoke t_revoke
 scenario onvm t_onvm

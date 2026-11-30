@@ -395,6 +395,7 @@ labradoor() {
   vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
   ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
   allow_guests
+  backup_jobs
   # `lab` on the Proxmox host too: opens the agent in the VM over ssh (installer key), so no console login is needed
   local hl="$LAB_BIN_DIR/lab"
   if [ ! -e "$hl" ] || grep -q 'install-agent.sh' "$hl"; then
@@ -459,6 +460,25 @@ allow_guests() {
   printf '%s' "$rows" | vm 'c=~/.ssh/config; touch $c; sed -i "/^# BEGIN labagent guests/,/^# END labagent guests/d" $c
     { echo "# BEGIN labagent guests"; while read -r id n ip u; do [ -n "$ip" ] && printf "Host %s %s\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/labagent_ed25519\n  StrictHostKeyChecking accept-new\n" "$n" "$ip" "$ip"; done; echo "# END labagent guests"; } >> $c' \
     || die "writing the ssh config failed"
+}
+
+# ---------- nightly backups of the agent VM and everything in pool agent (Proxmox jobs, no AI involved)
+backup_jobs() {
+  local st have
+  st="$(pvesm status -content backup 2>/dev/null | awk 'NR>1 && $3=="active"{print $1}')"
+  pick BACKUP_STORAGE "$st" "$(grep -x local <<<"$st" || head -1 <<<"$st")" "Storage for nightly backups ($(tr '\n' ' ' <<<"$st"))"
+  [ -n "$BACKUP_STORAGE" ] || { warn "no storage allows backups: nightly backup not set up (enable 'VZDump backup file' on a storage)"; return 0; }
+  have="$(pvesh get /cluster/backup --output-format json 2>/dev/null | perl -MJSON::PP -0777 -ne \
+    'print join("\n", map { $_->{comment} // "" } @{decode_json($_)})' 2>/dev/null || true)"
+  bjob "labradoor-agent: agent VM $AGENT_VMID" --vmid "$AGENT_VMID"
+  bjob "labradoor-agent: pool agent" --pool agent
+}
+bjob() {   # bjob COMMENT TARGET-ARGS...: create once, identified by its comment
+  local c="$1"; shift
+  if grep -qxF "$c" <<<"$have"; then ok "nightly backup exists: $c"; return; fi
+  pvesh create /cluster/backup --schedule "02:30" --storage "$BACKUP_STORAGE" --mode snapshot --compress zstd \
+    --prune-backups keep-last=7 --enabled 1 --comment "$c" "$@" >/dev/null \
+    && ok "nightly backup 02:30 to $BACKUP_STORAGE, last 7 kept: $c" || warn "could not create the backup job: $c"
 }
 
 validate() {

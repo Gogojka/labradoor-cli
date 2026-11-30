@@ -59,6 +59,8 @@ Example: `AGENT_IP=192.168.1.50/24 bash install-agent.sh -y`.
 9. **Agent workspace**: `tools/agent/setup.sh` on the VM: `~/lab` with the runbook (`CLAUDE.md`), settings (tools
    allowed, no prompts) and the `guard` hook that asks before the three safeguards; `inventory.md`/`notes/` (kept);
    the agent's own ssh key for guests it creates; commands `lab` (start the agent), `pve-new-vm`, `ask-codex`.
+   Also: `lab` on the Proxmox host; `lab` runs in tmux (closing the terminal leaves it working; `lab` reconnects;
+   Ctrl+b d detaches); nightly backups 02:30 (keep 7) of the agent VM and pool `agent` (Proxmox jobs, created once).
    Labradoor itself: plan step 2.
 10. **Checks**: `vm-validate.sh` (read-only): API + TLS, token rights on the pool, every guest outside the pool
     read-only, template, CLI versions, auto-update off, subscription logins (`apiKeySource: none`), no API keys.

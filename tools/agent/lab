@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
 # lab: start the homelab agent (Claude Code in ~/lab, its runbook, guard hook and tools). Extra args go to claude,
 # e.g. `lab "install n8n"` or `lab --continue`. No claude.ai connectors (Spotify, Docs …) and no API keys.
+# Runs inside tmux session "lab": closing the terminal leaves the agent working; `lab` again reconnects.
+# Leave it running: Ctrl+b then d.
 set -euo pipefail
 cd "$HOME/lab"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
 # `lab --b64 <base64>`: request sent from the Proxmox host's `lab` (quoting-safe over ssh)
 if [ "${1:-}" = --b64 ]; then set -- "$(printf '%s' "${2:-}" | base64 -d)"; [ -n "$1" ] || set --; fi
+if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/null; then
+  if tmux has-session -t lab 2>/dev/null; then
+    [ $# -eq 0 ] || { echo "The agent is already running: reconnecting. Type your request there."; sleep 2; }
+    exec tmux attach-session -t lab
+  fi
+  exec tmux new-session -s lab -e LAB_NO_TMUX=1 "$0" "$@"
+fi
 exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"
