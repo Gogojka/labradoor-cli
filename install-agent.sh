@@ -474,8 +474,9 @@ backup_jobs() {
   bjob "labradoor-agent: agent VM $AGENT_VMID" --vmid "$AGENT_VMID"
   bjob "labradoor-agent: pool agent" --pool agent
   # Labradoor itself (upstream installer: container tagged "labradoor"), small, worth a nightly copy
-  local lid; lid="$(guests | awk -F'\t' '$2=="lxc" && $6 ~ /(^|;)labradoor(;|$)/ {print $1; exit}')"
-  [ -z "$lid" ] || bjob "labradoor-agent: Labradoor CT $lid" --vmid "$lid"
+  # every one on this node; not those in pool agent (already in the pool job)
+  local lid; for lid in $(guests | awk -F'\t' -v n="$NODE" '$2=="lxc" && $7==n && $5!="agent" && $6 ~ /(^|;)labradoor(;|$)/ {print $1}'); do
+    bjob "labradoor-agent: Labradoor CT $lid" --vmid "$lid"; done
 }
 bjob() {   # bjob COMMENT TARGET-ARGS...: create once, identified by its comment
   local c="$1" row id prune; shift
