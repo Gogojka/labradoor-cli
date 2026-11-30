@@ -18,15 +18,22 @@ case "${1:-}" in --new) NEW=1; shift;; "--new "*) NEW=1; set -- "${1#--new }";; 
   --codex) CODEX=1; NEW=1; shift;; "--codex "*) CODEX=1; NEW=1; set -- "${1#--codex }";; esac
 if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/null; then
   if [ "$CODEX" = 1 ]; then set -- --codex "$@"; fi   # the tmux window runs us again: keep the mode
-  if tmux has-session -t lab 2>/dev/null; then
-    if [ "$NEW" = 1 ]; then tmux new-window -t lab -e LAB_NO_TMUX=1 "$SELF" "$@"
+  # Session "lab" holds the chats (windows) and is never attached itself. Every terminal attaches through its own
+  # view (a grouped session, gone when that terminal leaves), so two terminals can show two different chats.
+  WIN=""
+  if tmux has-session -t =lab 2>/dev/null; then
+    if [ "$NEW" = 1 ]; then WIN="$(tmux new-window -d -P -F '#{window_index}' -t =lab: -e LAB_NO_TMUX=1 "$SELF" "$@")"
     else [ $# -eq 0 ] || { echo "The agent is already running: reconnecting. Type your request there (or: lab --new \"…\")."; sleep 2; }; fi
-    exec tmux attach-session -t lab
+  else
+    tmux new-session -d -s lab -e LAB_NO_TMUX=1 "$SELF" "$@"
+    tmux set-option -t =lab status-right ' new chat: lab --new | codex: lab --codex | next: Ctrl+b n | leave: Ctrl+b d ' >/dev/null
+    tmux set-option -t =lab status-right-length 80 >/dev/null
   fi
-  tmux new-session -d -s lab -e LAB_NO_TMUX=1 "$SELF" "$@"
-  tmux set-option -t lab status-right ' new chat: lab --new | codex: lab --codex | next: Ctrl+b n | leave: Ctrl+b d ' >/dev/null
-  tmux set-option -t lab status-right-length 80 >/dev/null
-  exec tmux attach-session -t lab
+  V="lab-view-$$"
+  tmux new-session -d -t =lab -s "$V"
+  [ -z "$WIN" ] || tmux select-window -t "=$V:$WIN"
+  # destroy-unattached only once attached (set earlier, tmux would remove the view before we get there)
+  exec tmux attach-session -t "=$V" \; set-option -t "=$V" destroy-unattached on
 fi
 if [ "$CODEX" = 1 ]; then   # subscription only: no API key may switch it to API billing
   unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY
