@@ -18,6 +18,7 @@ if grep -qi 'usage limit' "$LOG/$ID.err" "$LOG/$ID.jsonl" 2>/dev/null; then
   echo "Codex usage limit reached ($(grep -ohi 'try again at [^.]*' "$LOG/$ID.err" "$LOG/$ID.jsonl" | head -1)). Continue without Codex."
   exit 3
 fi
-ANS="$(jq -r 'select(.type=="item.completed" and .item.type=="agent_message")|.item.text' "$LOG/$ID.jsonl" 2>/dev/null | tail -1)"
+# the LAST agent message, whole (it is multi-line; stray non-JSON lines are skipped)
+ANS="$(jq -Rrs '[split("\n")[] | fromjson? | select(.type=="item.completed" and .item.type=="agent_message") | .item.text] | last // empty' "$LOG/$ID.jsonl" 2>/dev/null)"
 [ -n "$ANS" ] || { echo "Codex gave no answer (exit $RC): $(head -c 300 "$LOG/$ID.err")"; exit 1; }
 printf '%s\n' "$ANS" | tee "$LOG/$ID.answer"
