@@ -74,7 +74,7 @@ the phone. Nothing exposed to the internet.
 | step | what | done when |
 |---|---|---|
 | 0a | VM, CLIs, spike | **done** (results below) |
-| 0b | Proxmox token + template, done by `install-agent.sh` ([install-agent.md](install-agent.md)); `--full-test` runs the real token test | token creates/clones in pool `agent`, reads but cannot change anything else |
+| 0b | **done**. Proxmox token + template, done by `install-agent.sh` ([install-agent.md](install-agent.md)); `--full-test` runs the real token test | token creates/clones in pool `agent`, reads but cannot change anything else |
 | 1 | on the VM: `pve` helper, `guard` hook (+ tests), `~/lab/CLAUDE.md` runbook, `ask-codex`, gitleaks | interactive `claude` on the VM: "install n8n" → VM cloned, n8n answers on its port; guard asks on a test `qm destroy 101` |
 | 2 | Labradoor `claude` provider with approval buttons | same from the Labradoor chat, approvals from the phone over VPN |
 | 3 | exposure via proposals, Codex in the loop, usage/limits on the usage page | n8n at its domain after one approval |
@@ -104,6 +104,14 @@ deployment, as a runbook habit, not an approval gate.
 - Claude loads the claude.ai account's connectors (Spotify, Docs …) unless `--strict-mcp-config` is given.
 - Codex: ChatGPT auth; resume stays read-only; no network in the read-only sandbox; MCP calls need per-tool
   `approval_mode="approve"` under exec (others still refused).
+
+## Phase 0b results (2026-11-30, PVE 9.2.2, via install-agent.sh --full-test)
+
+- Token: create outside pool refused (403); clone of template 9000 into pool, tags after, start, guest-agent IP,
+  ssh, snapshot, stop, delete all OK; existing guests read-only (`VM.Audit`, `VM.GuestAgent.Audit` only).
+- Unprivileged CT with `nesting=1` allowed for the token (keyctl is root@pam only, not needed).
+- TLS verified with the PVE CA at `https://<host IP>:8006` (the node cert names the IP).
+- `install-agent.sh check`: all checks pass on the existing install (VM 200 reused, logins kept).
 
 ## Upstream sync
 
