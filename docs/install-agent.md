@@ -91,6 +91,8 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | `curl -k` | Proxmox CA + a certificate name in `PVE_URL` |
 | cleanup deleted before the guest had stopped | wait for the stop task |
 | apt lock on a fresh VM | wait for `cloud-init status --wait` |
+| login offered although Claude was logged in; reason hidden | check output shown; login opened only for "not logged in" |
+| terminal broken (`^?`) after the Claude login session; silent 2-min check looked hung | `stty sane` after every interactive session; "checking…" line |
 
 ## Development tests (not needed for installing)
 

@@ -85,7 +85,9 @@ run_tool() { info "$*"; "$@" 2>&1 | sed 's/^/      /'; return "${PIPESTATUS[0]}"
 # ---------- agent VM access (installer key; dedicated known_hosts; the remote side gets PATH + no auto-update)
 SSHO=(-i "$KEY" -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8 -o LogLevel=ERROR)
 vm()     { ssh "${SSHO[@]}" -o BatchMode=yes "$AGENT_USER@$AGENT_ADDR" "export PATH=\$HOME/.local/bin:\$PATH DISABLE_AUTOUPDATER=1; $*"; }
-vm_tty() { ssh -t "${SSHO[@]}" "$AGENT_USER@$AGENT_ADDR" "export PATH=\$HOME/.local/bin:\$PATH DISABLE_AUTOUPDATER=1; $*" </dev/tty >&3 2>&4; }
+vm_tty() { local rc=0   # full-screen programs (claude) can leave the terminal in raw mode: always restore it
+  ssh -t "${SSHO[@]}" "$AGENT_USER@$AGENT_ADDR" "export PATH=\$HOME/.local/bin:\$PATH DISABLE_AUTOUPDATER=1; $*" </dev/tty >&3 2>&4 || rc=$?
+  stty sane </dev/tty 2>/dev/null || true; printf '\n' >&3; return $rc; }
 
 # ======================================================================================================
 preflight() {
@@ -359,6 +361,7 @@ login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
     printf '\n  %s\n  %s\n' "$what login:" "$howto" >&3
     confirm "Start the $what login now?" y || { warn "$what login skipped: re-run install-agent.sh later"; return; }
     vm_tty "$cmd" || true
+    info "checking the $what login (up to 2 min)"
     if out="$(vm "$v" 2>&1)"; then ok "$what logged in"; return; fi
     grep 'FAIL' <<<"$out" | sed 's/^ */      /'
     warn "$what check still fails"
