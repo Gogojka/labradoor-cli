@@ -386,9 +386,9 @@ labradoor() {
 #!/bin/sh
 # written by install-agent.sh: start the homelab agent in VM $AGENT_VMID (lab, or lab "install n8n")
 S="ssh -t -i $KEY -o UserKnownHostsFile=$KH -o StrictHostKeyChecking=accept-new $AGENT_USER@$AGENT_ADDR"
-[ \$# -eq 0 ] && exec \$S lab
+[ \$# -eq 0 ] && exec \$S .local/bin/lab
 # the request travels base64-encoded: no quoting problems through ssh
-exec \$S "lab --b64 \$(printf '%s' "\$*" | base64 | tr -d '\\n')"
+exec \$S ".local/bin/lab --b64 \$(printf '%s' "\$*" | base64 | tr -d '\\n')"
 EOF
     chmod 755 "$hl" && ok "command 'lab' on this host opens the agent (VM $AGENT_VMID, $AGENT_ADDR)"
   else warn "$hl exists and is not ours: not replaced"; fi
