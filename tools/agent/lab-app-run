@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# lab-app-run: what service lab-app runs (inside tmux -L app). Claude Code Remote Control in ~/lab, so the owner
+# can use the agent from the Claude app. After a restart (network drop, reboot) it first tries to pick the last
+# chat up again (--continue), so the app does not get a new "homelab" chat each time; only if that fails (no
+# earlier chat, or too old) it starts fresh. When it ends, systemd starts it again after 30 s.
+set -uo pipefail
+cd "$HOME/lab" || exit 1
+export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
+ARGS=(remote-control --name homelab --permission-mode acceptEdits --spawn same-dir)
+START=$(date +%s)
+claude "${ARGS[@]}" --continue
+# ran for a while: it was a real session that ended (e.g. network gave up) -> let systemd restart us (continue again)
+[ $(( $(date +%s) - START )) -lt 60 ] || exit 0
+# ended at once: nothing to continue -> start fresh
+exec claude "${ARGS[@]}"

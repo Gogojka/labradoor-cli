@@ -11,7 +11,7 @@ L="$HOME/lab"; mkdir -p "$L/.claude" "$L/notes" "$L/codex-log" "$HOME/.local/bin
 install -m 644 "$HERE/CLAUDE.md" "$L/CLAUDE.md"
 install -m 644 "$HERE/settings.json" "$L/.claude/settings.json"
 install -m 755 "$HERE/guard.py" "$L/.claude/guard.py"
-for f in lab ask-codex pve-new-vm; do install -m 755 "$HERE/$f" "$HOME/.local/bin/$f"; done
+for f in lab lab-app-run ask-codex pve-new-vm; do install -m 755 "$HERE/$f" "$HOME/.local/bin/$f"; done
 [ -f "$L/inventory.md" ] || printf '# Inventory (kept by the agent)\n\n| VMID | name | IP | service | port | path | since |\n|---|---|---|---|---|---|---|\n' > "$L/inventory.md"
 [ -f "$L/.gitignore" ] || printf 'codex-log/\n.claude/settings.local.json\n' > "$L/.gitignore"
 if [ ! -d "$L/.git" ]; then git -C "$L" init -q && git -C "$L" add -A && git -C "$L" -c user.name=agent -c user.email=agent@localhost commit -qm "lab workspace"; fi
@@ -38,7 +38,7 @@ Type=forking
 WorkingDirectory=%h/lab
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=DISABLE_AUTOUPDATER=1
-ExecStart=/usr/bin/tmux -L app new-session -d -s app '%h/.local/bin/claude remote-control --name homelab --permission-mode acceptEdits --spawn same-dir'
+ExecStart=/usr/bin/tmux -L app new-session -d -s app %h/.local/bin/lab-app-run
 ExecStop=/usr/bin/tmux -L app kill-server
 Restart=always
 RestartSec=30

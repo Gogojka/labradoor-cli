@@ -112,6 +112,7 @@ vendor data is rebuilt (fails safely if linked clones use it).
 | starting Codex directly meant a long ssh command from pve2; then it asked about every command | `lab --codex ["request"]`: Codex in its own window as a read-only advisor (never asks; Codex hooks cannot ask the owner and fail open, so it does not change things), ChatGPT login forced |
 | owner wants Codex for design, but `lab --codex` is read-only | `ask-codex --design`: Codex writes only in `~/design` (workspace-write, no network, never asks); Claude reviews and deploys; runbook tells the agent to use it for anything visual |
 | chats in tmux windows kept closing and were hard to find again | the agent is always reachable from the Claude app (desktop/phone): user service `lab-app` runs `claude remote-control --name homelab` in ~/lab (own tmux server, lingering enabled by the installer); `lab --app` shows it; guard and allow-list apply (tested) |
+| after every restart the app showed a new "homelab" chat | `lab-app-run` starts Remote Control with `--continue` first (picks the last chat up), fresh only if there is nothing to continue |
 | two terminals running `lab` always showed the same chat (one tmux session, shared current window) | each terminal attaches through its own grouped view session (removed when it leaves); session `lab` only holds the chats |
 
 ## Development tests (not needed for installing)
