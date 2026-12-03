@@ -50,6 +50,18 @@
   }
   $effect(() => { if (showServices) loadModLinks(); });
 
+  // links can also be added from outside (an admin script, another device): re-read them every minute and on focus,
+  // unless you are editing — so this tab never saves over them with an old copy
+  async function reread() {
+    if (edit || form || document.hidden) return;
+    try { const r = await api.get('/api/prefs'); const v = r.prefs?.[KEY]; if (Array.isArray(v)) lab.prefs[KEY] = v; } catch { /* offline */ }
+  }
+  $effect(() => {
+    const iv = setInterval(reread, 60000);
+    window.addEventListener('focus', reread);
+    return () => { clearInterval(iv); window.removeEventListener('focus', reread); };
+  });
+
   // services: connected modules + objects a module can open in a browser (an action with a url and no API call)
   const services = $derived.by(() => {
     if (!showServices) return [];
@@ -160,7 +172,7 @@
         <button class="btn" onclick={doExport} disabled={!groups.length}>export</button>
         <button class="btn" onclick={() => lab.savePref('links.services', !showServices)}>{showServices ? 'hide' : 'show'} services</button>
       {/if}
-      <button class="btn" class:primary={edit} aria-pressed={edit} onclick={() => { edit = !edit; form = null; }}>{edit ? 'done' : 'edit'}</button>
+      <button class="btn" class:primary={edit} aria-pressed={edit} onclick={async () => { if (!edit) await reread(); edit = !edit; form = null; }}>{edit ? 'done' : 'edit'}</button>
     </div>
   </header>
 
