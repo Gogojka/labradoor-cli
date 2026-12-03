@@ -10,6 +10,7 @@
   import Glyph from '$lab/Glyph.svelte';
   import { safeUrl } from '$lab/fmt.js';
   import { ICONS } from '$lab/icons.js';
+  import { api } from '$lab/api.js';
 
   const KEY = 'links.groups';
   const uid = () => Math.random().toString(36).slice(2, 9);
@@ -30,19 +31,40 @@
     .sort((a, b) => a.name.localeCompare(b.name)));
   const match = (l) => !q || `${l.name} ${l.desc || ''} ${l.href}`.toLowerCase().includes(q.toLowerCase());
 
-  // services: objects a module can open in a browser (an action with a url and no API call)
+  // owner: every connected module's own web address (its `public_url` / `web_url` / `url` config field), so what is
+  // set up shows here without typing it in. Read once per visit from /api/config (non-secret values only).
+  let modLinks = $state([]);
+  async function loadModLinks() {
+    if (lab.role !== 'owner') return;
+    try {
+      const { modules } = await api.get('/api/settings');
+      const on = modules.filter((m) => m.enabled && !m.needsSetup && m.configurable);
+      const got = await Promise.allSettled(on.map((m) => api.get(`/api/config/${m.id}`).then((c) => ({ m, c }))));
+      modLinks = got.filter((r) => r.status === 'fulfilled').map(({ value: { m, c } }) => {
+        const val = (k) => c.fields.find((f) => f.key === k && f.value)?.value;
+        const href = safeUrl(val('public_url') || val('web_url') || val('url'));
+        return href && { id: `mod:${m.id}`, name: m.name, desc: host(href), href, icon: lab.registry?.modules?.find((x) => x.id === m.id)?.icon || '',
+          status: m.health?.up === false ? 'bad' : 'ok', object: lab.objects.has(m.id) ? m.id : undefined };
+      }).filter(Boolean);
+    } catch { modLinks = []; }
+  }
+  $effect(() => { if (showServices) loadModLinks(); });
+
+  // services: connected modules + objects a module can open in a browser (an action with a url and no API call)
   const services = $derived.by(() => {
     if (!showServices) return [];
-    const out = [];
+    const origin = (u) => { try { return new URL(u).origin; } catch { return u; } };
+    const out = [...modLinks];
     for (const o of lab.objects.values()) {
       for (const a of lab.actions(o)) {
         if (!a.url || a.method) continue;
         const href = safeUrl(a.url);
-        if (href && !out.some((x) => x.href === href)) out.push({ id: o.id, name: o.name, desc: a.label, href, status: o.status, object: o.id });
+        if (href && !out.some((x) => x.href === href || (x.id.startsWith('mod:') && origin(x.href) === origin(href)))) out.push({ id: o.id, name: o.name, desc: a.label, href, status: o.status, object: o.id });
       }
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
   });
+  const mine = $derived(new Set(groups.flatMap((g) => g.links || []).map((l) => l.href)));
 
 
   function addGroup() { save([...clone(), { id: uid(), title: 'New group', links: [] }]); edit = true; }
@@ -203,10 +225,10 @@
       </section>
     {/if}
 
-    {#if services.filter(match).length}
+    {#if services.filter(match).filter((l) => !mine.has(l.href)).length}
       <section class="card svc">
-        <div class="gh"><h2>Services</h2><span class="mono dim n">{services.filter(match).length} · from your modules</span></div>
-        <div class="tiles" role="list">{#each services.filter(match) as l (l.href)}{@render tile(l)}{/each}</div>
+        <div class="gh"><h2>Services</h2><span class="mono dim n">{services.filter(match).filter((l) => !mine.has(l.href)).length} · found by your modules</span></div>
+        <div class="tiles" role="list">{#each services.filter(match).filter((l) => !mine.has(l.href)) as l (l.href)}{@render tile(l)}{/each}</div>
       </section>
     {/if}
   </div>
