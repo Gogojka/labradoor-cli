@@ -17,6 +17,21 @@ Labradoor is a self-hosted control room for your homelab. You open one site and 
 - **Security first.** The gateway signs every request to a backend with HMAC, enforces each route's role rules, keeps an audit log, and holds third-party credentials server-side, never in the browser.
 - **Light on resources.** The gateway is a dependency-free Python service and the UI is Svelte. It runs in a 512 MB container.
 
+## Screenshots
+
+From a real homelab, with host names, addresses and people replaced by examples.
+
+![Overview: one dense status table across every module](docs/screenshots/overview.png)
+
+| | |
+|---|---|
+| ![Wall: tiles, worst first](docs/screenshots/wall.png) | ![Map: from the internet edge down to every guest](docs/screenshots/map.png) |
+| **Wall**: a grid of tiles from every module, worst first | **Map**: the topology, laid out automatically |
+| ![Proxmox VE module](docs/screenshots/proxmox.png) | ![Proxmox Backup Server module](docs/screenshots/backups.png) |
+| **Proxmox VE**: nodes, tasks and every guest as an object | **Backups**: every guest's last backup at a glance |
+| ![Ctrl-K command palette](docs/screenshots/command-palette.png) | ![Light theme](docs/screenshots/overview-light.png) |
+| **Ctrl-K**: jump to any object, view or action | **Light theme**: follows your system setting |
+
 ## Install
 
 On a Proxmox VE 8 or 9 host, as root:
