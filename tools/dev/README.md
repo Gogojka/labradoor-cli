@@ -59,3 +59,4 @@ it is about orchestration.** Add it to this table.
 | "Proxmox access: read-only" left the pool role in place | a Perl string swallowed `@pve` in `labagent@pve`; the values now go through the environment (found by `check` on a real host) |
 | a full run that changed Proxmox access rotated a good token and then failed | the VM's copy of the choices is written with the scripts, before any check reads it (scenario `cmd_full_changes_access`) |
 | `allow` saved the list as `100,` | blank lines no longer count as guests |
+| `pve` with parameters on a DELETE (`purge=1`) got HTTP 501 | DELETE parameters go in the URL, like GET |

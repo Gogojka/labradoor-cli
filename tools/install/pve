@@ -12,6 +12,7 @@ ENVF="${LABAGENT_ENV:-$HOME/.config/labagent/env}"
 [ $# -ge 2 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
 M="$(tr '[:lower:]' '[:upper:]' <<<"$1")"; P="$2"; shift 2
 ARGS=(); for kv in "$@"; do ARGS+=(--data-urlencode "$kv"); done
-[ "$M" = GET ] && [ ${#ARGS[@]} -gt 0 ] && ARGS=(-G "${ARGS[@]}")
+# GET and DELETE take their parameters in the URL (Proxmox answers 501 to a DELETE with a body)
+{ [ "$M" = GET ] || [ "$M" = DELETE ]; } && [ ${#ARGS[@]} -gt 0 ] && ARGS=(-G "${ARGS[@]}")
 exec curl -sS --fail-with-body --cacert "$PVE_CACERT" -X "$M" \
   -H @<(printf 'Authorization: PVEAPIToken=%s\n' "$(head -1 "$TOKEN_FILE")") "${ARGS[@]}" "$PVE_URL/api2/json$P"
