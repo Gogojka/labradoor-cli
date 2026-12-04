@@ -54,3 +54,8 @@ it is about orchestration.** Add it to this table.
 | a saved `custom` setup failed on the next run ("unknown preset 'custom'"), and an empty extras list fell back to the preset's | `custom` starts from `recommended`; saved answers count even when empty |
 | `check` printed pages of "ok" | silent when everything passes; only failed lines otherwise (`-v` for all) |
 | a new guest at an address a deleted guest had used: ssh refused ("host identification has changed") | `pve-new-vm` forgets the old host key of an address it has just proved free |
+| a host whose only storage is `local` (Proxmox installed on plain Debian): the installer stopped in "Proxmox host" without a message | the storage default no longer fails when there is no `local-lvm`/`local-zfs` (found on a clean PVE 9.3; scenario `onlylocal`) |
+| the module key came out `-rw-------`: the gateway answered 500 for the module | the installer's `umask 077` travelled into the container through `pct exec`; container commands now run with umask 022, and the link is proved as the gateway's user (scenarios `labradoor_link`, `labradoor_unreadable`) |
+| "Proxmox access: read-only" left the pool role in place | a Perl string swallowed `@pve` in `labagent@pve`; the values now go through the environment (found by `check` on a real host) |
+| a full run that changed Proxmox access rotated a good token and then failed | the VM's copy of the choices is written with the scripts, before any check reads it (scenario `cmd_full_changes_access`) |
+| `allow` saved the list as `100,` | blank lines no longer count as guests |

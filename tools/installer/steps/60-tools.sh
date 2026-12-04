@@ -8,7 +8,10 @@ copy_tools() {
     | vm "rm -rf ~/$RDIR.new && mkdir -p ~/$RDIR.new && tar -xzf - -C ~/$RDIR.new && rm -rf ~/$RDIR && mv ~/$RDIR.new ~/$RDIR" \
     || die "copying tools to the VM failed"
   vm "mkdir -p ~/.local/bin && install -m 755 ~/$RDIR/tools/install/pve ~/.local/bin/pve" || die "installing the pve helper failed"
-  ok "tools in ~/$RDIR, pve helper in ~/.local/bin"
+  # the VM's copy of the setup choices goes with the scripts: every later step (token check, sign-in, workspace)
+  # reads it there, so it must never be older than what is being applied
+  agent_conf | vm 'umask 077; mkdir -p ~/.config/labagent && cat > ~/.config/labagent/agent.conf' || die "writing the setup choices to the VM failed"
+  ok "tools in ~/$RDIR, pve helper in ~/.local/bin, setup choices in ~/.config/labagent/agent.conf"
 }
 
 install_clis() {

@@ -38,13 +38,14 @@ git clone https://github.com/ebjerk01/labradoor && bash labradoor/install-agent.
 
 - a Proxmox user `labagent@pve` with an API token: full rights in the resource pool `agent`, **read-only** everywhere
   else (or read-only everywhere, if you choose that);
-- a Debian 13 cloud-init template (VMID 9000, or the next free id) and the **agent VM** (2 cores, 4 GB, 32 GB by
-  default; DHCP or a static address), both in pool `agent`;
+- a Debian 13 cloud-init template (VMID 9000, or the next free id) in pool `agent`, and the **agent VM** (2 cores,
+  4 GB, 32 GB by default; DHCP or a static address). The agent VM itself is outside the pool: the agent cannot
+  stop, change or delete the machine it runs in;
 - in the VM: Claude Code and/or Codex at pinned versions (`tools/install/versions.env`), the workspace `~/lab`
   (runbook, permissions, guard hook, notes), the commands `lab`, `pve`, `pve-new-vm`;
 - on the host: the commands `lab` (opens the agent over ssh) and `labradoor-agent` (this installer), the answers in
   `/root/.labradoor-agent/install.conf` (no secrets) and a log next to it;
-- optionally: nightly Proxmox backup jobs for the agent VM and its pool.
+- optionally: nightly Proxmox backup jobs for the agent VM, its pool and the Labradoor container (if there is one).
 
 It never touches a guest it did not create, and re-running it is safe: it reuses what exists and continues where an
 earlier run stopped.

@@ -99,7 +99,7 @@ Codex has no guard hook: 'guarded' means its sandbox may write in ~/lab and use 
   if [[ ",$FEATURES," == *",notesgit,"* ]]; then
     ui_input NOTES_GIT_REMOTE "Git remote for the notes backup (ssh URL, e.g. git@github.com:you/homelab-notes.git; empty = local commits only)" "${NOTES_GIT_REMOTE:-}"
   fi
-  ui_menu BACKUPS "Nightly Proxmox backups of the agent VM and its guests?" "${BACKUPS:-on}" \
+  ui_menu BACKUPS "Nightly Proxmox backups of the agent VM, its guests and the Labradoor container?" "${BACKUPS:-on}" \
     on "Yes (vzdump, snapshot mode)" off "No"
   if [ "$BACKUPS" = on ]; then
     ui_input BACKUP_TIME "Backup time (HH:MM)" "${BACKUP_TIME:-02:30}"

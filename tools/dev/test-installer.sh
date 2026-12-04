@@ -37,7 +37,7 @@ EOF
 #!/bin/bash
 echo "Name Type Status Total Used Available %"
 case "$*" in
-  "status -content images") echo "local-lvm lvmthin active 400000000 100000000 300000000 25%";;
+  "status -content images") if [ -f "$FIX/only-local" ]; then echo "local dir active 100000000 10000000 90000000 10%"; else echo "local-lvm lvmthin active 400000000 100000000 300000000 25%"; fi;;
   "status -content backup") echo "local dir active 100000000 10000000 90000000 10%";;
   status) echo "local dir active 100000000 10000000 90000000 10%"; echo "local-lvm lvmthin active 400000000 100000000 300000000 25%";;
 esac
@@ -66,7 +66,7 @@ esac
 EOF
   cat > "$B/pct" <<'EOF'
 #!/bin/bash
-echo "pct $*" >> "$CALLS"
+echo "pct $* (umask $(umask))" >> "$CALLS"
 case "$1" in
   list) echo "VMID Status Lock Name"; [ ! -f "$FIX/labradoor-ct" ] || echo "100 running labradoor";;
   config) [ "$2" = 100 ] && [ -f "$FIX/labradoor-ct" ] && echo "tags: labradoor";;
@@ -75,6 +75,7 @@ case "$1" in
     *"lab-admin modules"*) [ ! -f "$FIX/labradoor-module" ] || echo "agent          AI agent                   1 routes  -   v2 NEEDS SETUP: url";;
     *"lab-admin keygen agent"*) touch "$FIX/ct-key"; printf '%064d\n' 7;;
     *"test -s /etc/lab/keys/agent.key"*) [ -f "$FIX/ct-key" ];;
+    *"runuser -u lab -- test -r"*) [ ! -f "$FIX/key-unreadable" ];;
     *"cat /etc/lab/keys/agent.key"*) printf '%064d\n' 7;;
     *"python3 -I -"*) cat > /dev/null; echo "${STATUS_CODE:-200}";;
     *"lab-admin config agent url="*) : ;;
@@ -316,6 +317,13 @@ t_guestips_bad() {
   run guestips_bad 1 GUEST_IPS=192.168.1.200-192.168.2.9 || return 1
   has out "is not a range like"
 }
+# ---- a host whose only storage is the directory storage "local" (Proxmox installed on plain Debian): it is used
+t_onlylocal() {
+  reuse_fixture; touch "$D/fix/only-local"
+  run onlylocal 0 || return 1
+  has state/install.conf "STORAGE=local" && has out "storage local ("
+}
+scenario onlylocal t_onlylocal
 scenario guestips t_guestips
 scenario guestips_bad t_guestips_bad
 # ---- backup jobs already there (by comment): not created twice

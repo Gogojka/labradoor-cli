@@ -4,7 +4,9 @@
 # lab-admin asks for after a config change.
 
 STATUS_PORT=8377
-ct() { pct exec "$LAB_CT" -- "$@"; }
+# this installer runs with umask 077 and pct exec hands the umask on: inside the container it must be the usual 022,
+# or files lab-admin creates there (the module key, group lab) come out unreadable for the gateway
+ct() { ( umask 022; pct exec "$LAB_CT" -- "$@" ); }
 dashboard() {
   step "Labradoor module"
   if [[ ",$FEATURES," != *",labradoor,"* ]]; then info "extra 'labradoor' is off: nothing linked"; return 0; fi
@@ -22,7 +24,10 @@ dashboard() {
   # the module key: made once in the container (an existing one is never replaced), piped to the VM over ssh when the
   # VM's copy differs. It never passes through a variable, an argument, the screen or the log.
   ct test -s /etc/lab/keys/agent.key || ct lab-admin keygen agent >/dev/null 2>&1 || die "lab-admin keygen agent failed in container $LAB_CT"
-  if [ "$(ct sh -c 'sha256sum < /etc/lab/keys/agent.key' | awk '{print $1}')" != "$(vm 'sha256sum < ~/.config/labagent/labradoor.key 2>/dev/null' | awk '{print $1}')" ]; then
+  # the gateway (user lab) must be able to read it: 0640 root:lab is what keygen means to write
+  ct runuser -u lab -- test -r /etc/lab/keys/agent.key || ct chmod 640 /etc/lab/keys/agent.key \
+    || warn "the gateway cannot read /etc/lab/keys/agent.key in container $LAB_CT"
+  if [ "$(ct sh -c 'sha256sum < /etc/lab/keys/agent.key' | awk '{print $1}')" != "$(vm '[ ! -r ~/.config/labagent/labradoor.key ] || sha256sum < ~/.config/labagent/labradoor.key' | awk '{print $1}')" ]; then
     ct cat /etc/lab/keys/agent.key | vm 'umask 077; mkdir -p ~/.config/labagent && cat > ~/.config/labagent/labradoor.key.new && [ -s ~/.config/labagent/labradoor.key.new ] && mv ~/.config/labagent/labradoor.key.new ~/.config/labagent/labradoor.key' \
       || die "copying the module key to the VM failed"
     info "module key copied from container $LAB_CT to the VM (never shown)"
@@ -33,24 +38,27 @@ dashboard() {
   cur="$(ct lab-admin config agent 2>/dev/null | awk '$1=="url"{print $NF}')"
   if [ "$cur" != "$url" ]; then ct lab-admin config agent "url=$url" >/dev/null || die "lab-admin config agent failed in container $LAB_CT"; changed=1; fi
   if [ "$changed" = 1 ]; then ct systemctl restart lab || warn "could not restart the gateway in container $LAB_CT (systemctl restart lab)"; fi
-  # proof, end to end: the container signs a request with its key the way the gateway does; the VM must answer 200
+  # proof, end to end: as the gateway's own user, sign a request with the key the way the gateway does; the VM must answer 200
   local code=""; for _ in 1 2 3 4 5; do
-    code="$(pct exec "$LAB_CT" -- python3 -I - "$url" 2>/dev/null <<'PY' || true
+    code="$( ( umask 022; pct exec "$LAB_CT" -- runuser -u lab -- python3 -I - "$url" ) 2>/dev/null <<'PY' || true
 import sys, urllib.request
 sys.path.insert(0, "/opt/lab/sdk/python")
 import labauth
-key = labauth.load_key("/etc/lab/keys/agent.key")
-head = {"X-Lab-Auth": labauth.sign(key, {"u": "lab-admin", "n": "agent installer", "r": "owner", "g": [], "m": "agent"})}
 try:
+    key = labauth.load_key("/etc/lab/keys/agent.key")
+    head = {"X-Lab-Auth": labauth.sign(key, {"u": "lab-admin", "n": "agent installer", "r": "owner", "g": [], "m": "agent"})}
     print(urllib.request.urlopen(urllib.request.Request(sys.argv[1] + "/api/status", headers=head), timeout=8).status)
 except urllib.error.HTTPError as e:
     print(e.code)
+except PermissionError:
+    print("nokey")
 except OSError:
     print("unreachable")
 PY
 )"; [ "$code" = 200 ] && break; sleep 2; done
   case "$code" in
     200) ok "Labradoor (container $LAB_CT) shows the agent: module 'agent' -> $url (signed requests only)";;
+    nokey) warn "the gateway's user cannot read the module key in container $LAB_CT (/etc/lab/keys/agent.key should be 0640 root:lab)";;
     401|403) warn "the status page on the VM refuses container $LAB_CT's signed request ($code): keys or the gateway address differ; re-run";;
     *) warn "container $LAB_CT cannot reach $url (${code:-no answer}): check a firewall between them";;
   esac

@@ -61,7 +61,7 @@ guest_access() {
     [ -n "$ip" ] || { warn "guest $id ($name): key added but no IPv4 address found"; continue; }
     rows+="$id $name $ip root"$'\n'; ok "guest $id ($name, $ip): agent can ssh in as root"
   done
-  want="$(awk '{print $1}' <<<"$rows" | paste -sd, -)"   # what is really open now: skipped guests are not remembered
+  want="$(awk 'NF{print $1}' <<<"$rows" | paste -sd, -)"   # what is really open now: skipped guests are not remembered
   save ALLOW_GUESTS "${want:-none}"
   # the VM's list + ssh config section, rewritten every run (empty list = no access)
   printf '%s' "$rows" | vm 'umask 077; cat > ~/.config/labagent/guests' || die "writing the guest list failed"

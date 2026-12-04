@@ -28,7 +28,7 @@ preflight() {
   ok "network: $BRIDGE, host $HOST_CIDR, gateway ${GW_DEF:-none}"
 
   local st; st="$(pvesm status -content images 2>/dev/null | awk 'NR>1 && $3=="active"{print $1}')"
-  local def; def="$(grep -xE 'local-lvm|local-zfs' <<<"$st" | head -1)"; def="${def:-$(head -1 <<<"$st")}"
+  local def; def="$(grep -xE 'local-lvm|local-zfs' <<<"$st" | head -1 || true)"; def="${def:-$(head -1 <<<"$st")}"
   [ -n "$def" ] || die "no active storage for VM disks" "enable 'Disk image' content on a storage"
   pick STORAGE "$st" "$def" "Storage for VM disks ($(tr '\n' ' ' <<<"$st"))"
   grep -qx "$STORAGE" <<<"$st" || die "storage $STORAGE cannot hold VM disks" "STORAGE=<one of: $(tr '\n' ' ' <<<"$st")>"

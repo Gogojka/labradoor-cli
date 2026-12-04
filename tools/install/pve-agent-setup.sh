@@ -59,7 +59,8 @@ fi
 pveum acl modify / --users "$USER" --roles PVEAuditor
 # ACCESS=readonly (setup: Proxmox access read-only): no LabAgent on the pool, and an earlier grant is taken back
 if [ "${ACCESS:-pool}" = readonly ]; then
-  if pveum acl list --output-format json | perl -MJSON::PP -0777 -ne 'exit !grep { $_->{path} eq "/pool/'"$POOL"'" && $_->{ugid} eq "'"$USER"'" && $_->{roleid} eq "'"$ROLE"'" } @{decode_json($_)}'; then
+  # values through the environment: inside a Perl string "labagent@pve" would lose its "@pve" (read as an array)
+  if pveum acl list --output-format json | P="/pool/$POOL" U="$USER" R="$ROLE" perl -MJSON::PP -0777 -ne 'exit !grep { $_->{path} eq $ENV{P} && $_->{ugid} eq $ENV{U} && $_->{roleid} eq $ENV{R} } @{decode_json($_)}'; then
     pveum acl delete "/pool/$POOL" --users "$USER" --roles "$ROLE"; echo "read-only: role $ROLE on pool $POOL removed"
   fi
 else

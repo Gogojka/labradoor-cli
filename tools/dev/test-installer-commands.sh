@@ -30,7 +30,7 @@ t_c_update() { installed || return 1
 t_c_allow() { installed || return 1
   run allow 0 MODE_ARG="allow 167" || return 1
   has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && has fix/guests-file "167 media 192.168.1.167 root" \
-    && has state/install.conf "ALLOW_GUESTS=167" && has out "[4/4] Access to existing guests" && only pct_exec || return 1
+    && has state/install.conf "ALLOW_GUESTS=167" && hasnt state/install.conf "ALLOW_GUESTS=167," && has out "[4/4] Access to existing guests" && has out "guest access: 167." && only pct_exec || return 1
   : > "$D/calls"; run allow 0 MODE_ARG="allow downloads" || return 1          # a second guest, by name: added, 167 stays
   has state/install.conf "ALLOW_GUESTS=167,168" && has fix/guests-file "168 downloads" && has fix/guests-file "167 media" || return 1
   : > "$D/calls"; run allow 0 MODE_ARG=allow || return 1                      # no argument: lists, changes nothing
@@ -66,6 +66,12 @@ t_c_configure_backups() { installed || return 1
 t_c_configure_pve() { installed || return 1
   run configure 0 MODE_ARG=configure PVE_ACCESS=readonly || return 1
   has calls "pve-agent-setup.sh VMID= REBUILD= ROTATE=0 TOKEN_ONLY= ACCESS=readonly" && conf "PVE_ACCESS=readonly" && only pve-agent-setup.sh tar_-xzf tools/agent/setup.sh; }
+# a full run that widens Proxmox access: the VM gets the new choices BEFORE its token is checked against them
+t_c_full_changes_access() { installed PVE_ACCESS=readonly || return 1
+  run full 0 PVE_ACCESS=pool || return 1
+  local c t; c="$(grep -n 'cat > ~/.config/labagent/agent.conf' "$D/calls" | head -1 | cut -d: -f1)"; t="$(grep -n -- '--token </dev/null' "$D/calls" | head -1 | cut -d: -f1)"
+  [ -n "$c" ] && [ -n "$t" ] && [ "$c" -lt "$t" ] || { echo "    agent.conf (line ${c:-none}) must be written before the token check (line ${t:-none})"; return 1; }
+  conf "PVE_ACCESS=pool" && hasnt calls "ROTATE=1"; }
 t_c_configure_ai() { installed || return 1
   run configure 0 MODE_ARG=configure AI=codex || return 1
   has calls "CLIS=codex bash" && conf "AI=codex" && conf "PRIMARY=codex" && hasnt fix/agent.conf "advisor" && hasnt fix/agent.conf "app" \
@@ -77,7 +83,7 @@ t_c_configure_preset() { installed || return 1
   run configure 0 MODE_ARG="configure --preset=minimal" || return 1
   conf "AI=claude" && conf "FEATURES=" && hasnt fix/agent.conf "FEATURES=a" && has state/install.conf "BACKUPS=off" && has state/install.conf "PRESET=minimal"; }
 for t in check_ok check_fail check_verbose quick update allow allow_bad rotate noinstall configure_same configure_perms \
-  configure_backups configure_pve configure_ai configure_vmids configure_preset; do scenario "cmd_$t" "t_c_$t"; done
+  configure_backups configure_pve full_changes_access configure_ai configure_vmids configure_preset; do scenario "cmd_$t" "t_c_$t"; done
 
 # ===== sign-in: subscription or API key =====
 t_a_apikey_file() { reuse_fixture; printf 'sk-ant-test-0001\n' > "$D/fix/akey"; printf 'sk-oai-test-0002\n' > "$D/fix/okey"
@@ -144,17 +150,20 @@ t_l_link() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module
   has calls "pct exec 100 -- lab-admin keygen agent" && hasnt calls "--force" && has calls "pct exec 100 -- lab-admin config agent url=http://192.168.1.203:8377" \
     && has calls "pct exec 100 -- systemctl restart lab" && [ "$(wc -c < "$D/fix/module-key")" = 65 ] && hasnt out "0000000007" \
     && hasnt state/install.log "0000000007" && hasnt calls "0000000007" && has out "shows the agent" || return 1
+  has calls "pct exec 100 -- lab-admin keygen agent (umask 0022)" || return 1   # never the installer's own 077 in the container
   : > "$D/calls"; run again 0 || return 1          # a second run keeps the existing key
   hasnt calls "lab-admin keygen" && has out "shows the agent"; }
 t_l_refused() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module"   # the VM refuses the signed request: said, not hidden
   run link 0 STATUS_CODE=401 || return 1; has out "refuses container 100's signed request (401)"; }
+t_l_unreadable() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module" "$D/fix/key-unreadable"   # a key the gateway cannot read is repaired
+  run link 0 || return 1; has calls "pct exec 100 -- chmod 640 /etc/lab/keys/agent.key"; }
 t_l_oldrelease() { reuse_fixture; touch "$D/fix/labradoor-ct"   # a Labradoor without the module: left alone
   run link 0 || return 1
   has out "has no module 'agent'" && hasnt calls "lab-admin keygen" && hasnt calls "systemctl restart lab"; }
 t_l_none() { reuse_fixture; run link 0 || return 1; has out "no running Labradoor container" && hasnt calls "lab-admin"; }
 t_l_off() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module"
   run link 0 FEATURES=problemlog || return 1; has out "extra 'labradoor' is off" && hasnt calls "lab-admin"; }
-for t in link refused oldrelease none off; do scenario "labradoor_$t" "t_l_$t"; done
+for t in link refused unreadable oldrelease none off; do scenario "labradoor_$t" "t_l_$t"; done
 
 # ===== extras: the real tools/agent/setup.sh in a throw-away home, each extra alone, all of them, none =====
 setup_run() {   # setup_run "KEY=value ..." -> runs setup.sh with that agent.conf; systemctl is a stub (no user session)
