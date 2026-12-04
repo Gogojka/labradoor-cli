@@ -4,7 +4,8 @@
   // Nothing here leaves lab's CSP (connect-src/img-src 'self'): icons are letters, emoji or the shell's own icon set,
   // and "is it up" comes from a module object the link is tied to (its status glyph; the ⓘ opens it).
   // Edit mode: rename/remove groups, add/edit/remove links, drag a link to reorder it or move it to another group.
-  // Import: a JSON export of this page, or a labdash layout file (its "links" widgets become groups).
+  // Import links (JSON): an export of this page (a list of groups, or `{"groups": […]}`), or a dashboard layout with pages of widgets
+  // (`{"pages": [{"widgets": [{"type": "links", …}]}]}`): each links widget becomes a group.
   import { lab } from '$lab/lab.svelte.js';
   import Icon from '$lab/Icon.svelte';
   import Glyph from '$lab/Glyph.svelte';
@@ -120,8 +121,9 @@
       icon: ICONS[l.icon] || [...String(l.icon || '')].length <= 2 ? String(l.icon || '') : '', ...(typeof l.object === 'string' ? { object: l.object } : {}) });
     let add = [];
     if (Array.isArray(d)) add = d;  // this page's own export
+    else if (Array.isArray(d.groups)) add = d.groups;
     else if (Array.isArray(d.pages)) add = d.pages.flatMap((p) => p.widgets || p.items || []).filter((w) => w.type === 'links').map((w) => ({ title: w.title, links: w.items || [] }));
-    add = add.map((gr) => ({ id: uid(), title: String(gr.title || 'Imported').slice(0, 60), links: (gr.links || []).map(pick).filter((l) => l.href) })).filter((gr) => gr.links.length);
+    add = add.map((gr) => ({ id: uid(), title: String(gr.title || gr.name || 'Imported').slice(0, 60), links: (gr.links || gr.items || []).map(pick).filter((l) => l.href) })).filter((gr) => gr.links.length);
     if (!add.length) { lab.notify('no links found in that file', 'bad'); return; }
     save([...clone(), ...add]); importing = false; importText = '';
     lab.notify(`imported ${add.length} groups ✓`);
@@ -178,8 +180,8 @@
 
   {#if importing}
     <div class="card imp">
-      <p class="dim">Paste a file exported from this page, or a labdash layout (<span class="mono">… → download layout</span>): each links widget becomes a group.</p>
-      <textarea class="field mono" rows="6" bind:value={importText} placeholder={'{ "pages": [ … ] }'} aria-label="Import JSON"></textarea>
+      <p class="dim">Paste JSON: a file exported from this page, a list of groups (<span class="mono">{'[ { "title": "…", "links": [ … ] } ]'}</span>), or a dashboard layout with pages of widgets, where each links widget becomes a group.</p>
+      <textarea class="field mono" rows="6" bind:value={importText} placeholder={'[ { "title": "…", "links": [ { "name": "…", "href": "https://…" } ] } ]'} aria-label="Import JSON"></textarea>
       <div class="row"><button class="btn primary" onclick={doImport} disabled={!importText.trim()}>import</button><button class="btn" onclick={() => (importing = false)}>cancel</button></div>
     </div>
   {/if}
@@ -233,7 +235,7 @@
       <section class="card first">
         <h2>Your own start page</h2>
         <p class="dim">Groups of links you keep by hand: services, sites, docs. Saved to your account, so they follow you to every device.</p>
-        <div class="row"><button class="btn primary" onclick={addGroup}>+ first group</button><button class="btn" onclick={() => { edit = true; importing = true; }}>import from labdash</button></div>
+        <div class="row"><button class="btn primary" onclick={addGroup}>+ first group</button><button class="btn" onclick={() => { edit = true; importing = true; }}>import links (JSON)</button></div>
       </section>
     {/if}
 
