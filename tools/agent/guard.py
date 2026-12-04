@@ -13,9 +13,28 @@ the Proxmox token's rights and the credentials the agent does not have (docs/cli
   python3 guard.py --selftest             (runs the cases at the bottom)
 """
 import json
+import os
 import re
 import shlex
 import sys
+
+# Which safeguards ask, chosen in the setup: ~/lab/.claude/guard.json {"safeguards": ["destructive", "exposure",
+# "secrets"]}. Missing or unreadable file: all three (never fail open because of a config problem).
+ALL = ("destructive", "exposure", "secrets")
+
+
+def enabled_safeguards():
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard.json")) as f:
+            got = json.load(f).get("safeguards")
+        if isinstance(got, list):
+            return set(g for g in got if g in ALL)
+    except Exception:
+        pass
+    return set(ALL)
+
+
+ON = set(ALL)
 
 SAFE_RM_PREFIXES = ("/tmp/", "/var/tmp/", "./tmp/", "tmp/")
 
@@ -72,15 +91,17 @@ def _rm_scan(cmd):
 
 
 def check_command(cmd):
-    for reason, rx in DESTRUCTIVE:
-        if re.search(rx, cmd, re.I):
-            return "safeguard 1 (" + reason + ")"
-    if rm_outside_tmp(cmd):
-        return "safeguard 1 (recursive delete outside /tmp)"
-    for reason, rx in EXPOSURE:
-        if re.search(rx, cmd, re.I):
-            return "safeguard 2 (" + reason + ")"
-    for rx in SECRET_PATHS:
+    if "destructive" in ON:
+        for reason, rx in DESTRUCTIVE:
+            if re.search(rx, cmd, re.I):
+                return "safeguard 1 (" + reason + ")"
+        if rm_outside_tmp(cmd):
+            return "safeguard 1 (recursive delete outside /tmp)"
+    if "exposure" in ON:
+        for reason, rx in EXPOSURE:
+            if re.search(rx, cmd, re.I):
+                return "safeguard 2 (" + reason + ")"
+    for rx in (SECRET_PATHS if "secrets" in ON else ()):
         if re.search(rx, cmd) and not any(re.search(ok, cmd) for ok in SECRET_OK_USES):
             return "safeguard 3 (touches a credential file)"
     return None
@@ -91,12 +112,14 @@ def check_tool(name, inp):
         return check_command(inp.get("command", ""))
     if name in ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = inp.get("file_path", "") or inp.get("notebook_path", "")
-        if any(re.search(rx, path) for rx in SECRET_PATHS):
+        if "secrets" in ON and any(re.search(rx, path) for rx in SECRET_PATHS):
             return "safeguard 3 (credential file)"
     return None
 
 
 def main():
+    global ON
+    ON = enabled_safeguards()
     try:
         data = json.load(sys.stdin)
     except Exception:
@@ -131,7 +154,13 @@ CASES = [  # (tool, input, should ask?)
 
 
 def selftest():
+    global ON
     bad = 0
+    ON = {"exposure", "secrets"}  # a switched-off safeguard really stops asking
+    if check_tool("Bash", {"command": "qm destroy 101"}) or not check_tool("Bash", {"command": "ngrok http 80"}):
+        bad += 1
+        print("FAIL safeguard selection")
+    ON = set(ALL)
     for tool, value, want in CASES:
         inp = {"command": value} if tool == "Bash" else {"file_path": value}
         got = check_tool(tool, inp) is not None

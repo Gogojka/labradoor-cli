@@ -5,7 +5,7 @@
 #   pool `agent`, user labagent@pve, role LabAgent on /pool/agent, PVEAuditor on / (read-only),
 #   PVEDatastoreUser on the disk + template storage, PVESDNUser on the bridge (PVE 8+),
 #   API token labagent@pve!lab (inherits the user's rights).
-# Safe to re-run: fills in what is missing, adds new privileges to the existing LabAgent role, and keeps an
+# ACCESS=readonly leaves out the pool role (the agent can only read). Safe to re-run: fills in what is missing, adds new privileges to the existing LabAgent role, and keeps an
 # existing token (never regenerated; the secret is written to /root/labagent-token (0600) only when it is created,
 # never printed). Undo: see the end of this file.
 set -euo pipefail
@@ -53,7 +53,14 @@ else
 fi
 
 pveum acl modify / --users "$USER" --roles PVEAuditor
-pveum acl modify "/pool/$POOL" --users "$USER" --roles "$ROLE"
+# ACCESS=readonly (setup: Proxmox access read-only): no LabAgent on the pool, and an earlier grant is taken back
+if [ "${ACCESS:-pool}" = readonly ]; then
+  if pveum acl list --output-format json | perl -MJSON::PP -0777 -ne 'exit !grep { $_->{path} eq "/pool/'"$POOL"'" && $_->{ugid} eq "'"$USER"'" && $_->{roleid} eq "'"$ROLE"'" } @{decode_json($_)}'; then
+    pveum acl delete "/pool/$POOL" --users "$USER" --roles "$ROLE"; echo "read-only: role $ROLE on pool $POOL removed"
+  fi
+else
+  pveum acl modify "/pool/$POOL" --users "$USER" --roles "$ROLE"
+fi
 pveum acl modify "/storage/$STORAGE" --users "$USER" --roles PVEDatastoreUser
 [ "$TSTORAGE" = "$STORAGE" ] || pveum acl modify "/storage/$TSTORAGE" --users "$USER" --roles PVEDatastoreUser
 if [ "${PVEVER:-0}" -ge 8 ]; then

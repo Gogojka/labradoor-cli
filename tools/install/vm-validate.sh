@@ -9,10 +9,12 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
 MODE="${1:---all}"; FAILS=0
+AI=both PVE_ACCESS=pool FEATURES=app,advisor,designer,problemlog   # the setup's choices (written by install-agent.sh)
+[ -r "$HOME/.config/labagent/agent.conf" ] && . "$HOME/.config/labagent/agent.conf"
 ok()   { echo "  ok    $*"; }
 bad()  { echo "  FAIL  $*"; FAILS=$((FAILS+1)); }
 warn() { echo "  warn  $*"; }
-want() { [ "$MODE" = --all ] || [ "$MODE" = "$1" ]; }
+want() { [ "$MODE" = "$1" ] || { [ "$MODE" = --all ] && case "$1" in --claude) [ "$AI" != codex ];; --codex) [ "$AI" != claude ];; esac; }; }
 
 [ ! -e /etc/pve ] || { bad "this is the Proxmox host: run in the agent VM"; exit 1; }
 
@@ -25,7 +27,10 @@ if want --token; then
     if V="$("$PVE" get /version 2>&1)"; then ok "Proxmox API $PVE_URL, TLS verified, version $(jq -r .data.version <<<"$V")"
     else bad "Proxmox API: $(head -c 200 <<<"$V")"; fi
     P="$("$PVE" get /access/permissions path=/pool/agent 2>/dev/null | jq -r '.data["/pool/agent"] // {} | keys | join(" ")')"
-    if grep -q VM.Allocate <<<"$P" && grep -q VM.Clone <<<"$P"; then ok "token manages pool agent"
+    if [ "$PVE_ACCESS" = readonly ]; then
+      if grep -qE 'VM\.(Allocate|PowerMgmt|Config)' <<<"$P"; then bad "token can change pool agent, but the setup says read-only; re-run install-agent.sh"
+      else ok "token is read-only (setup: Proxmox access read-only)"; fi
+    elif grep -q VM.Allocate <<<"$P" && grep -q VM.Clone <<<"$P"; then ok "token manages pool agent"
     else bad "token lacks rights on pool agent (got: ${P:-none}); re-run install-agent.sh"; fi
     R="$("$PVE" get /cluster/resources type=vm 2>/dev/null)"
     T="$(jq -c ".data[]|select(.vmid==${TEMPLATE_VMID:-9000})|{template,pool}" <<<"$R" 2>/dev/null)"
@@ -72,10 +77,14 @@ if [ "$MODE" = --all ]; then
   env | grep -qE '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)=' \
     && warn "API-key variables in this shell: CLIs run without them, but remove them" || ok "no API-key variables"
   command -v pve >/dev/null && ok "pve helper on PATH" || warn "pve helper not on PATH"
-  if [ -f "$HOME/lab/.claude/guard.py" ]; then
+  if [ "$AI" = codex ] && [ -f "$HOME/lab/AGENTS.md" ]; then
+    command -v lab >/dev/null && ok "agent workspace ~/lab (Codex: AGENTS.md)" || bad "lab not on PATH"
+  elif [ -f "$HOME/lab/.claude/guard.py" ]; then
     G="$(python3 "$HOME/lab/.claude/guard.py" --selftest 2>&1 | tail -1)"
     grep -q ' 0 failed' <<<"$G" && ok "guard hook: $G" || bad "guard hook: $G"
-    for c in lab ask-codex pve-new-vm; do command -v "$c" >/dev/null || bad "$c not on PATH"; done
+    C="lab"; [ "$PVE_ACCESS" = pool ] && C="$C pve-new-vm"
+    [[ ",$FEATURES," =~ ,(advisor|designer), ]] && [ "$AI" = both ] && C="$C ask-codex"
+    for c in $C; do command -v "$c" >/dev/null || bad "$c not on PATH"; done
     [ -r "$HOME/.ssh/labagent_ed25519.pub" ] && ok "agent workspace ~/lab, commands, guest ssh key" || bad "agent ssh key missing"
   else warn "agent workspace ~/lab not set up yet (install-agent.sh step 9)"; fi
 fi

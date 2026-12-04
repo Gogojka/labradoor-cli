@@ -24,7 +24,7 @@ credentials() {
   fi
   printf '%s\n' "# written by install-agent.sh (no secrets)" "PVE_URL=$url" "PVE_NODE=$NODE" \
     'PVE_CACERT=$HOME/.config/labagent/pve-root-ca.pem' 'TOKEN_FILE=$HOME/.config/labagent/token' "POOL=agent" \
-    "STORAGE=$STORAGE" "BRIDGE=$BRIDGE" "TEMPLATE_VMID=$TEMPLATE_VMID" "VMID_MIN=300" "VMID_MAX=399" \
+    "STORAGE=$STORAGE" "BRIDGE=$BRIDGE" "TEMPLATE_VMID=$TEMPLATE_VMID" "VMID_MIN=$VMID_MIN" "VMID_MAX=$VMID_MAX" \
     "GATEWAY=$GW_DEF" "DNS=${DNS_DEF:-}" "PREFIX=${HOST_CIDR#*/}" "GUEST_IPS=$GUEST_IPS" | vm 'umask 077; cat > ~/.config/labagent/env' || die "writing the agent env failed"
   ok "CA + env on the VM: $url, TLS verified with the Proxmox CA"
 
@@ -34,7 +34,7 @@ credentials() {
   else
     warn "the VM has no working Proxmox token, and its secret cannot be read back from Proxmox"
     confirm "Create a new token (the old one stops working)?" y || die "no working token" "bash install-agent.sh --rotate-token"
-    run_tool env STORAGE="$STORAGE" TSTORAGE="$SNIP" BRIDGE="$BRIDGE" ROTATE=1 INSTALLER=1 bash "$T/pve-agent-setup.sh" \
+    run_tool env STORAGE="$STORAGE" TSTORAGE="$SNIP" BRIDGE="$BRIDGE" ROTATE=1 ACCESS="$PVE_ACCESS" INSTALLER=1 bash "$T/pve-agent-setup.sh" \
       || die "token rotation failed"
     push_token
   fi

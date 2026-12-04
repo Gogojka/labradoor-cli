@@ -3,7 +3,10 @@
 #   git clone https://github.com/Gogojka/labradoor-cli && bash labradoor-cli/install-agent.sh
 # (Upstream's install.sh installs Labradoor itself in a container; this sets up the agent VM.)
 #
-#   bash install-agent.sh                install, or resume / repair an existing install (safe to re-run)
+#   bash install-agent.sh                install (first run: a short setup asks how you want it), or resume / repair
+#   bash install-agent.sh configure      change the setup (AI, permissions, safeguards, extras, backups) and apply it
+#   --preset=recommended|cautious|lookonly   setup without questions (with -y, or no terminal: recommended)
+#   --config=FILE                        answers from a file (KEY=value lines, same keys as install.conf)
 #   bash install-agent.sh update         git pull, update the CLIs to tools/install/versions.env, re-check
 #   bash install-agent.sh check          read-only checks only
 #   bash install-agent.sh quick          git pull, copy the scripts and lab command to the agent VM only (seconds)
@@ -13,7 +16,8 @@
 #                                        inside them; Proxmox stays read-only for them. --allow=none revokes all.
 #   -y / YES=1                           take detected defaults, ask nothing
 # Answers can be preset: AGENT_VMID AGENT_NAME AGENT_USER AGENT_IP(dhcp|a.b.c.d/nn) AGENT_GW AGENT_DNS AGENT_CORES
-# AGENT_MEM(MB) AGENT_DISK(GB) STORAGE BRIDGE SNIP TEMPLATE_VMID SSH_PUBKEYS(file). They are saved in
+# AGENT_MEM(MB) AGENT_DISK(GB) STORAGE BRIDGE SNIP TEMPLATE_VMID SSH_PUBKEYS(file), and the setup choices: AI PRIMARY
+# PERMS SAFEGUARDS PVE_ACCESS FEATURES NOTES_GIT_REMOTE BACKUPS BACKUP_TIME KEEP_BACKUPS VMID_MIN VMID_MAX. They are saved in
 # /root/.labradoor-agent/install.conf (no secrets) and reused on the next run. Details: docs/install-agent.md
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,11 +25,14 @@ T="${TOOLS_DIR:-$REPO/tools/install}"                 # TOOLS_DIR / PVE_ETC / LA
 PVE_ETC="${PVE_ETC:-/etc/pve}"; STATE="${LABAGENT_STATE:-/root/.labradoor-agent}"
 CONF="$STATE/install.conf"; LOG="$STATE/install.log"; KEY="$STATE/id_ed25519"; KH="$STATE/known_hosts"
 TOKEN_OUT="${LABAGENT_TOKEN_OUT:-/root/labagent-token}"   # where pve-agent-setup.sh puts a NEW token secret
-LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; KEEP_BACKUPS="${KEEP_BACKUPS:-3}"; RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
-MODE=install; FULLTEST=0; ROTATE=0; UPDATE_CLIS=0; YES="${YES:-0}"
+LAB_BIN_DIR="${LAB_BIN_DIR:-/usr/local/bin}"; RDIR='.local/share/labradoor-agent'                   # tools on the VM, relative to the user's home
+MODE=install; FULLTEST=0; ROTATE=0; UPDATE_CLIS=0; YES="${YES:-0}"; PRESET_ARG=""
 for a in "$@"; do case "$a" in
-  update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; quick) MODE=quick;; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
-  --update-clis) UPDATE_CLIS=1;; -y|--yes) YES=1;; -h|--help) sed -n '2,17p' "$0"; exit 0;;
+  update) MODE=update; UPDATE_CLIS=1;; check) MODE=check;; quick) MODE=quick;; configure) MODE=configure;;
+  --preset=*) PRESET_ARG="${a#--preset=}";;
+  --config=*) CFG="${a#--config=}"; [ -r "$CFG" ] || { echo "cannot read $CFG"; exit 2; }
+              while IFS='=' read -r k v; do [[ "$k" =~ ^[A-Z_]+$ ]] && [ -z "${!k:-}" ] && export "$k=$v"; done < "$CFG";; --full-test) FULLTEST=1;; --rotate-token) ROTATE=1;;
+  --update-clis) UPDATE_CLIS=1;; -y|--yes) YES=1;; -h|--help) sed -n '2,22p' "$0"; exit 0;;
   --allow=*) ALLOW_GUESTS="${a#--allow=}"; [[ "$ALLOW_GUESTS" =~ ^(none|[0-9]+(,[0-9]+)*)$ ]] \
                || { echo "--allow=ID,ID,... or --allow=none"; exit 2; };;
   *) echo "unknown argument: $a (see --help)"; exit 2;; esac; done
@@ -52,6 +59,7 @@ HAVE_TTY=0; { : </dev/tty; } 2>/dev/null && [ "$YES" != 1 ] && HAVE_TTY=1
 
 
 . "$REPO/tools/installer/lib.sh"
+. "$REPO/tools/installer/wizard.sh"
 for f in "$REPO"/tools/installer/steps/*.sh; do . "$f"; done
 
 # ======================================================================================================
@@ -66,6 +74,7 @@ if { [ "$MODE" = update ] || [ "$MODE" = quick ]; } && [ -z "${LABAGENT_REEXEC:-
 fi
 
 preflight
+choices
 if [ "$MODE" = check ]; then
   agent_vm; connect; TEMPLATE_VMID="${SAVED[TEMPLATE_VMID]:-9000}"; validate; summary; exit $?
 fi

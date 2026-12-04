@@ -16,9 +16,12 @@ declare -A SAVED=()
 if [ -f "$CONF" ]; then while IFS='=' read -r k v; do [[ "$k" =~ ^[A-Z_]+$ ]] && SAVED[$k]="$v"; done < "$CONF"; fi
 save() { printf -v "$1" '%s' "$2"; SAVED[$1]="$2"; local k
   { for k in "${!SAVED[@]}"; do printf '%s=%s\n' "$k" "${SAVED[$k]}"; done; } > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"; }
+# details a preset answers itself (Enter-for-default questions only appear with the Custom setup)
+QUIET_KEYS=" AGENT_VMID AGENT_NAME AGENT_USER AGENT_CORES AGENT_MEM AGENT_DISK AGENT_GW AGENT_DNS "
 setting() { local k="$1" def="$2" q="$3" v
   if [ -n "${!k:-}" ]; then v="${!k}"
   elif [ -n "${SAVED[$k]:-}" ]; then v="${SAVED[$k]}"
+  elif [ "${PRESET:-custom}" != custom ] && [[ "$QUIET_KEYS" == *" $k "* ]]; then v="$def"
   elif [ "$HAVE_TTY" = 1 ]; then read -r -p "  $q [$def]: " v </dev/tty || true; v="${v:-$def}"
   else v="$def"; fi
   save "$k" "$v"; }

@@ -3,11 +3,12 @@
 # Installs: guest agent, curl/jq/git/python3/nodejs, Claude Code (official native installer, pinned) and Codex CLI
 # (npm, pinned, into ~/.local: no sudo, no EACCES). Versions: tools/install/versions.env, or CLAUDE_VERSION /
 # CODEX_VERSION. A CLI that is already installed is KEPT (working logins stay untouched) unless UPDATE=1.
+# CLIS=both|claude|codex (the setup's choice): only those are installed; one that is not chosen is left alone.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -f "$HERE/versions.env" ] && . "$HERE/versions.env"
 : "${CLAUDE_VERSION:?}" "${CODEX_VERSION:?}"
-UPDATE="${UPDATE:-0}"
+UPDATE="${UPDATE:-0}"; CLIS="${CLIS:-both}"
 
 # Wrong-machine guards: this belongs in the agent VM, not on the Proxmox host, not as root.
 [ ! -e /etc/pve ] || { echo "this is the Proxmox host: run this in the agent VM"; exit 1; }
@@ -36,7 +37,8 @@ for f in ~/.bashrc ~/.profile; do grep -qs DISABLE_AUTOUPDATER "$f" || echo 'exp
 export DISABLE_AUTOUPDATER=1
 
 HAVE="$(claude --version 2>/dev/null | awk '{print $1}' || true)"
-if [ -z "$HAVE" ] || { [ "$UPDATE" = 1 ] && [ "$HAVE" != "$CLAUDE_VERSION" ]; }; then
+if [ "$CLIS" = codex ]; then echo "Claude Code: not chosen in the setup"
+elif [ -z "$HAVE" ] || { [ "$UPDATE" = 1 ] && [ "$HAVE" != "$CLAUDE_VERSION" ]; }; then
   echo "Claude Code ${HAVE:-none} -> $CLAUDE_VERSION"
   INST="$(mktemp)"; curl -fsSL --proto '=https' -o "$INST" https://claude.ai/install.sh
   bash "$INST" "$CLAUDE_VERSION" >/dev/null; rm -f "$INST"
@@ -44,7 +46,8 @@ else echo "Claude Code $HAVE kept (pinned: $CLAUDE_VERSION; update: install-agen
 
 # --prefix on the command itself: `npm config set prefix` was not enough on Debian 13's npm (EACCES on /usr/local).
 HAVE="$(codex --version 2>/dev/null | awk '{print $NF}' || true)"
-if [ -z "$HAVE" ] || { [ "$UPDATE" = 1 ] && [ "$HAVE" != "$CODEX_VERSION" ]; }; then
+if [ "$CLIS" = claude ]; then echo "Codex: not chosen in the setup"
+elif [ -z "$HAVE" ] || { [ "$UPDATE" = 1 ] && [ "$HAVE" != "$CODEX_VERSION" ]; }; then
   echo "Codex ${HAVE:-none} -> $CODEX_VERSION"
   npm install -g --prefix "$HOME/.local" "@openai/codex@$CODEX_VERSION" --no-fund --no-audit --loglevel=error >/dev/null
 else echo "Codex $HAVE kept"; fi

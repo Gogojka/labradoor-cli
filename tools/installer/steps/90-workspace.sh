@@ -3,11 +3,13 @@
 
 labradoor() {
   step "Agent workspace and Labradoor"
-  # the Claude-app connection is a user service: lingering lets it run with nobody logged in (root, via guest agent)
+  # the VM's copy of the setup choices; setup.sh builds the workspace from it
+  agent_conf | vm 'umask 077; mkdir -p ~/.config/labagent && cat > ~/.config/labagent/agent.conf' || die "writing the setup choices to the VM failed"
+  # the Claude-app connection and the timers are user services: lingering lets them run with nobody logged in
   qm guest exec "$AGENT_VMID" --timeout 30 -- loginctl enable-linger "$AGENT_USER" >/dev/null 2>&1 \
-    || warn "could not enable lingering for $AGENT_USER: the Claude-app connection stops when nobody is logged in"
+    || warn "could not enable lingering for $AGENT_USER: the Claude-app connection and timers stop when nobody is logged in"
   vm "bash ~/$RDIR/tools/agent/setup.sh" 2>&1 | sed 's/^/      /' || die "setting up the agent workspace failed (output above)"
-  ok "~/lab: runbook, guard hook, lab / ask-codex / pve-new-vm"
+  ok "~/lab: runbook, permissions ($PERMS), commands, extras: ${FEATURES:-none}"
   if [ "$MODE" != quick ]; then allow_guests; backup_jobs; fi   # quick: scripts only, no guest access or backup jobs
   # `lab` on the Proxmox host too: opens the agent in the VM over ssh (installer key), so no console login is needed
   local hl="$LAB_BIN_DIR/lab"

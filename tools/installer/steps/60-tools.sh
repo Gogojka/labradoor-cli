@@ -9,8 +9,8 @@ deploy_tools() {
   vm "mkdir -p ~/.local/bin && install -m 755 ~/$RDIR/tools/install/pve ~/.local/bin/pve" || die "installing the pve helper failed"
   ok "tools in ~/$RDIR, pve helper in ~/.local/bin"
   [ "$MODE" != quick ] || return 0
-  vm "UPDATE=$UPDATE_CLIS bash ~/$RDIR/tools/install/vm-install-clis.sh" 2>&1 | sed 's/^/      /' \
+  vm "UPDATE=$UPDATE_CLIS CLIS=$AI bash ~/$RDIR/tools/install/vm-install-clis.sh" 2>&1 | sed 's/^/      /' \
     || die "installing the CLIs failed (output above)" "re-run; for apt errors check the VM's network"
-  ok "Claude Code and Codex installed (pinned, auto-update off)"
+  ok "$(case "$AI" in both) echo "Claude Code and Codex";; claude) echo "Claude Code";; *) echo Codex;; esac) installed (pinned, auto-update off)"
 }
 

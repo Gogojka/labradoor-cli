@@ -3,6 +3,7 @@
 
 backup_jobs() {
   local st have
+  if [ "$BACKUPS" != on ]; then info "nightly backups: off in the setup (existing labradoor-agent backup jobs are left as they are)"; return 0; fi
   st="$(pvesm status -content backup 2>/dev/null | awk 'NR>1 && $3=="active"{print $1}')"
   pick BACKUP_STORAGE "$st" "$(grep -x local <<<"$st" || head -1 <<<"$st")" "Storage for nightly backups ($(tr '\n' ' ' <<<"$st"))"
   [ -n "$BACKUP_STORAGE" ] || { warn "no storage allows backups: nightly backup not set up (enable 'VZDump backup file' on a storage)"; return 0; }
@@ -28,8 +29,8 @@ bjob() {   # bjob COMMENT TARGET-ARGS...: create once, identified by its comment
     else ok "nightly backup exists: $c"; fi
     return
   fi
-  pvesh create /cluster/backup --schedule "02:30" --storage "$BACKUP_STORAGE" --mode snapshot --compress zstd \
+  pvesh create /cluster/backup --schedule "$BACKUP_TIME" --storage "$BACKUP_STORAGE" --mode snapshot --compress zstd \
     --prune-backups "keep-last=$KEEP_BACKUPS" --enabled 1 --comment "$c" "$@" >/dev/null \
-    && ok "nightly backup 02:30 to $BACKUP_STORAGE, last $KEEP_BACKUPS kept: $c" || warn "could not create the backup job: $c"
+    && ok "nightly backup $BACKUP_TIME to $BACKUP_STORAGE, last $KEEP_BACKUPS kept: $c" || warn "could not create the backup job: $c"
 }
 

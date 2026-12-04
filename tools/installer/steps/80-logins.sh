@@ -3,9 +3,9 @@
 
 logins() {
   step "Subscription logins"
-  login_one "Claude Code" --claude 'claude' \
+  [ "$AI" = codex ] || login_one "Claude Code" --claude 'claude' \
     "A Claude session opens on the agent VM. Type /login, choose your Claude subscription (not API key), open the link, paste the code back, then type /exit."
-  login_one "Codex" --codex 'codex login --device-auth' \
+  [ "$AI" = claude ] || login_one "Codex" --codex 'codex login --device-auth' \
     "Codex shows a link and a code: open the link on any device, sign in with ChatGPT, enter the code."
 }
 login_one() { local what="$1" check="$2" cmd="$3" howto="$4" try
