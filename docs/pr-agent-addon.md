@@ -1,5 +1,8 @@
 # PR 2: the AI agent as an optional add-on
 
+Branch `agent-addon` is one commit on top of `ebjerk01/labradoor:main`: the same tree as the working branch
+`setup-wizard`, without the fork's history and without `docs/pr-*.md` and `docs/erling-feedback.md`.
+
 **Open it:** https://github.com/ebjerk01/labradoor/compare/main...Gogojka:labradoor-cli:agent-addon?expand=1
 
 Title: `Optional add-on: an AI agent (Claude Code / Codex) in a VM of its own`
@@ -19,7 +22,7 @@ It is strictly an add-on:
   `docs/agent.md`, two test files in `tests/`.
 - **One change to an existing file's behaviour:** `install.sh` asks one question after a fresh install,
   `Add the AI agent? [y/N]` (default no; `--agent` for unattended runs). +33 lines, nothing else in it changes.
-- **One README line** (the documentation table).
+- **One README line** (the documentation table) and one `.gitignore` entry (`tools/dev/results/`).
 - The `ai` module, the gateway, the SDK, the deploy scripts and every other module are untouched.
 
 ### The pieces
