@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # pve METHOD PATH [key=value ...]: the agent's Proxmox API client (token + CA from ~/.config/labagent).
 #   pve get /cluster/resources type=vm
-#   pve post /nodes/pve2/qemu/9000/clone newid=301 name=n8n pool=agent
-#   pve put /nodes/pve2/qemu/301/config tags=agent
+#   pve post /nodes/pve/qemu/9000/clone newid=301 name=n8n pool=agent
+#   pve put /nodes/pve/qemu/301/config tags=agent
 # Prints the JSON response; exit 22 on HTTP errors (the body still prints). The token never appears on the command
 # line (process list) or in output.
 set -euo pipefail

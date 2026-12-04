@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Agent VM, as the login user. Run by install-agent.sh (workspace step). Builds the agent's workspace ~/lab from the
 # choices in ~/.config/labagent/agent.conf (written by the installer; missing = the recommended defaults):
-#   AI=both|claude|codex  PRIMARY=claude|codex  PERMS=guarded|ask|readonly|full
+#   AI=both|claude|codex  PRIMARY=claude|codex  AUTH=subscription|apikey  PERMS=guarded|ask|readonly|full
 #   SAFEGUARDS=destructive,exposure,secrets  PVE_ACCESS=pool|readonly  FEATURES=app,advisor,...  NOTES_GIT_REMOTE=
 # Managed (replaced every run): CLAUDE.md / AGENTS.md (runbook), .claude/settings.json, guard hook + guard.json,
 # the commands lab / pve-new-vm / ask-codex, and each feature in features/ (turned on or off).
@@ -12,24 +12,24 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" != 0 ] || { echo "run as the VM's login user, not root"; exit 1; }
 
 CONF="$HOME/.config/labagent/agent.conf"
-AI=both PRIMARY=claude PERMS=guarded SAFEGUARDS=destructive,exposure,secrets PVE_ACCESS=pool
+AI=both PRIMARY=claude AUTH=subscription PERMS=guarded SAFEGUARDS=destructive,exposure,secrets PVE_ACCESS=pool
 FEATURES=app,advisor,designer,problemlog NOTES_GIT_REMOTE="" APP_NAME=homelab
 # shellcheck disable=SC1090
 [ -r "$CONF" ] && . "$CONF"
 has_ai() { [ "$AI" = both ] || [ "$AI" = "$1" ]; }
 has_ai "$PRIMARY" || PRIMARY="$AI"
-export AI PRIMARY PERMS SAFEGUARDS PVE_ACCESS FEATURES NOTES_GIT_REMOTE APP_NAME
+export AI PRIMARY AUTH PERMS SAFEGUARDS PVE_ACCESS FEATURES NOTES_GIT_REMOTE APP_NAME
 
 L="$HOME/lab"; mkdir -p "$L/.claude" "$L/notes" "$HOME/.local/bin"
 if has_ai codex; then mkdir -p "$L/codex-log"; fi
 
-# ---------- features: on if listed in FEATURES and its CLI is installed
+# ---------- features: on if listed in FEATURES, its CLI is installed and the sign-in fits
 declare -A ON=()
 for d in "$HERE"/features/*/; do
-  f="$(basename "$d")"; NEEDS=""; [ -r "$d/feature.conf" ] || continue
+  f="$(basename "$d")"; NEEDS=""; NEEDS_AUTH=""; [ -r "$d/feature.conf" ] || continue
   # shellcheck disable=SC1091
   . "$d/feature.conf"
-  if [[ ",$FEATURES," == *",$f,"* ]] && { [ -z "$NEEDS" ] || has_ai "$NEEDS"; }; then ON[$f]=1; fi
+  if [[ ",$FEATURES," == *",$f,"* ]] && { [ -z "$NEEDS" ] || has_ai "$NEEDS"; } && { [ -z "$NEEDS_AUTH" ] || [ "$AUTH" = "$NEEDS_AUTH" ]; }; then ON[$f]=1; fi
 done
 on() { [ -n "${ON[$1]:-}" ]; }
 

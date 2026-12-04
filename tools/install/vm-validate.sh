@@ -9,7 +9,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
 MODE="${1:---all}"; FAILS=0
-AI=both PVE_ACCESS=pool FEATURES=app,advisor,designer,problemlog   # the setup's choices (written by install-agent.sh)
+AI=both AUTH=subscription PVE_ACCESS=pool FEATURES=app,advisor,designer,problemlog   # the setup's choices (written by install-agent.sh)
 [ -r "$HOME/.config/labagent/agent.conf" ] && . "$HOME/.config/labagent/agent.conf"
 ok()   { echo "  ok    $*"; }
 bad()  { echo "  FAIL  $*"; FAILS=$((FAILS+1)); }
@@ -60,7 +60,11 @@ if want --claude; then
       --mcp-config "$E" --strict-mcp-config --tools "" </dev/null 2>"$E.err")"; ERRTXT="$(head -c 150 "$E.err")"; rm -f "$E" "$E.err"
     SRC="$(jq -r 'select(.type=="system" and .subtype=="init")|.apiKeySource' <<<"$OUT" 2>/dev/null | head -1)"
     ERR="$(jq -r 'select(.type=="result")|.is_error' <<<"$OUT" 2>/dev/null | head -1)"
-    if [ "$ERR" = false ] && [ "$SRC" = none ]; then ok "Claude: subscription login works (apiKeySource none)"
+    if [ "$AUTH" = apikey ]; then
+      if [ "$ERR" = false ] && [ -n "$SRC" ] && [ "$SRC" != none ]; then ok "Claude: API key works (setup: sign in with an API key)"
+      elif [ "$ERR" = false ]; then bad "Claude answers with a subscription login, but the setup says API key (not logged in with a key): install-agent.sh configure"
+      else bad "Claude not logged in: API key missing or refused (${ERRTXT:-$(grep -v '^{' <<<"$OUT" | head -c 150)})"; fi
+    elif [ "$ERR" = false ] && [ "$SRC" = none ]; then ok "Claude: subscription login works (apiKeySource none)"
     elif [ "$ERR" = false ]; then bad "Claude answers but apiKeySource=$SRC: it would bill an API key"
     else bad "Claude not logged in (${ERRTXT:-$(grep -v '^{' <<<"$OUT" | head -c 150)})"; fi
   fi
@@ -70,12 +74,18 @@ if want --codex; then
   V="$(codex --version 2>/dev/null | awk '{print $NF}')"
   [ -n "$V" ] && ok "Codex $V" || bad "Codex not installed"
   S="$(env -i HOME="$HOME" PATH="$PATH" codex login status 2>&1 | head -2 | tr '\n' ' ')"
-  grep -qi chatgpt <<<"$S" && ok "Codex: ChatGPT login" || bad "Codex not logged in with ChatGPT ($S)"
+  if [ "$AUTH" = apikey ]; then
+    grep -qi 'api key' <<<"$S" && ok "Codex: API key login (setup: sign in with an API key)" || bad "Codex not logged in with an API key ($S)"
+  else grep -qi chatgpt <<<"$S" && ok "Codex: ChatGPT login" || bad "Codex not logged in with ChatGPT ($S)"; fi
 fi
 
 if [ "$MODE" = --all ]; then
-  env | grep -qE '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)=' \
-    && warn "API-key variables in this shell: CLIs run without them, but remove them" || ok "no API-key variables"
+  if [ "$AUTH" = apikey ]; then
+    [ "$AI" = codex ] || { [ "$(stat -c %a "$HOME/.config/labagent/anthropic.key" 2>/dev/null)" = 600 ] && ok "API key file is private (0600)" || bad "~/.config/labagent/anthropic.key missing or not 0600"; }
+  else
+    env | grep -qE '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)=' \
+      && warn "API-key variables in this shell: CLIs run without them, but remove them" || ok "no API-key variables"
+  fi
   command -v pve >/dev/null && ok "pve helper on PATH" || warn "pve helper not on PATH"
   if [ "$AI" = codex ] && [ -f "$HOME/lab/AGENTS.md" ]; then
     command -v lab >/dev/null && ok "agent workspace ~/lab (Codex: AGENTS.md)" || bad "lab not on PATH"
@@ -86,6 +96,18 @@ if [ "$MODE" = --all ]; then
     [[ ",$FEATURES," =~ ,(advisor|designer), ]] && [ "$AI" = both ] && C="$C ask-codex"
     for c in $C; do command -v "$c" >/dev/null || bad "$c not on PATH"; done
     [ -r "$HOME/.ssh/labagent_ed25519.pub" ] && ok "agent workspace ~/lab, commands, guest ssh key" || bad "agent ssh key missing"
-  else warn "agent workspace ~/lab not set up yet (install-agent.sh step 9)"; fi
+  else bad "agent workspace ~/lab not set up (run install-agent.sh)"; fi
+  # extras that run as services: on when chosen (an extra that is switched off is not checked)
+  unit_ok() { systemctl --user is-active --quiet "$1" 2>/dev/null; }
+  for f in ${FEATURES//,/ }; do
+    case "$f" in
+      app)       if [ "$AI" != codex ] && [ "$AUTH" = subscription ]; then unit_ok lab-app.service && ok "extra app: Claude app connection running" || bad "extra app: service lab-app is not running (lab --app shows why)"; fi;;
+      notesgit)  unit_ok lab-autobackup.timer && ok "extra notesgit: timer on" || bad "extra notesgit: lab-autobackup.timer is not active";;
+      uplink)    unit_ok uplink-monitor.timer && ok "extra uplink: timer on" || bad "extra uplink: uplink-monitor.timer is not active";;
+      labradoor) if [ -r "$HOME/.config/labagent/labradoor.key" ]; then unit_ok lab-status.service && ok "extra labradoor: status service running" || bad "extra labradoor: service lab-status is not running"
+                 else ok "extra labradoor: waiting for a Labradoor with the agent module (nothing runs)"; fi;;
+      problemlog) [ -f "$HOME/lab/CLAUDE.md" ] && { grep -q '^## Problem log' "$HOME/lab/CLAUDE.md" && ok "extra problemlog: in the runbook" || bad "extra problemlog: not in the runbook"; };;
+    esac
+  done
 fi
 [ "$FAILS" = 0 ]

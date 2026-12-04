@@ -27,14 +27,14 @@ agent_vm() {
     setting AGENT_USER "${AGENT_USER:-agent}" "Login user on VM $id"
     if [ "$(qm status "$id" | awk '{print $2}')" != running ]; then
       [ "$MODE" != check ] || die "VM $id is not running (check mode changes nothing)" "qm start $id, then re-run check"
-      [ "$MODE" != quick ] || die "VM $id is not running" "qm start $id, then re-run quick"
+      [ "$MODE" = install ] || die "VM $id is not running" "qm start $id, then re-run"
       info "starting VM $id"; qm start "$id" >/dev/null
     fi
     ok "using existing VM $id ($(cut -f3 <<<"$line")), user $AGENT_USER"
     return
   fi
   [ -z "$id" ] || ! vmid_used "$id" || die "VMID $id is used on another node" "choose another AGENT_VMID"
-  [ "$MODE" != check ] && [ "$MODE" != quick ] || die "no agent VM found" "run without '$MODE' to create one"
+  [ "$MODE" = install ] || die "no agent VM found" "run bash install-agent.sh (no command) to create one"
 
   REUSED=0
   setting AGENT_VMID "${id:-$(pvesh get /cluster/nextid)}" "VMID for the new agent VM"

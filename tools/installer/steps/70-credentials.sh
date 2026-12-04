@@ -1,8 +1,9 @@
-# step: Proxmox CA, env file and API token on the VM
+# steps: Proxmox CA + env file on the VM; the API token
 # Sourced by install-agent.sh (needs lib.sh). 
 
-credentials() {
-  step "Proxmox token and certificate on the VM"
+vm_env() {
+  step "Proxmox address and certificate on the VM"
+  [ -n "${TEMPLATE_VMID:-}" ] || TEMPLATE_VMID="${SAVED[TEMPLATE_VMID]:-9000}"
   local sans fqdn url hosts=""; fqdn="$(hostname -f 2>/dev/null || hostname)"
   sans="$(openssl x509 -in "$PVE_ETC/local/pve-ssl.pem" -noout -ext subjectAltName 2>/dev/null | tail -n +2 | tr ',' '\n' | sed 's/^ *//')"
   if grep -qx "IP Address:$HOST_IP" <<<"$sans"; then url="https://$HOST_IP:8006"
@@ -27,24 +28,30 @@ credentials() {
     "STORAGE=$STORAGE" "BRIDGE=$BRIDGE" "TEMPLATE_VMID=$TEMPLATE_VMID" "VMID_MIN=$VMID_MIN" "VMID_MAX=$VMID_MAX" \
     "GATEWAY=$GW_DEF" "DNS=${DNS_DEF:-}" "PREFIX=${HOST_CIDR#*/}" "GUEST_IPS=$GUEST_IPS" | vm 'umask 077; cat > ~/.config/labagent/env' || die "writing the agent env failed"
   ok "CA + env on the VM: $url, TLS verified with the Proxmox CA"
+}
 
-  local tcheck="--token"
-  if [ -s "$TOKEN_OUT" ]; then push_token
-  elif vmcheck "$tcheck" >/dev/null 2>&1; then ok "existing token on the VM works (kept)"; return
-  else
+token() {   # a working token is kept; a new one (first install, rotate-token, or none that works) goes over ssh stdin
+  step "Proxmox API token"
+  [ -n "${TEMPLATE_VMID:-}" ] || TEMPLATE_VMID="${SAVED[TEMPLATE_VMID]:-9000}"
+  if [ "$ROTATE" = 1 ]; then mint_token; ROTATE=0
+  elif [ -s "$TOKEN_OUT" ]; then :
+  elif pvesh get /access/users/labagent@pve/token/lab >/dev/null 2>&1; then
+    if vmcheck --token >/dev/null 2>&1; then ok "existing token on the VM works (kept)"; return; fi
     warn "the VM has no working Proxmox token, and its secret cannot be read back from Proxmox"
-    confirm "Create a new token (the old one stops working)?" y || die "no working token" "bash install-agent.sh --rotate-token"
-    run_tool env STORAGE="$STORAGE" TSTORAGE="$SNIP" BRIDGE="$BRIDGE" ROTATE=1 ACCESS="$PVE_ACCESS" INSTALLER=1 bash "$T/pve-agent-setup.sh" \
-      || die "token rotation failed"
-    push_token
-  fi
-  vmcheck "$tcheck" | sed 's/^/      /' || die "the token does not work from the VM (checks above)" "re-run with --rotate-token"
+    confirm "Create a new token (the old one stops working)?" y || die "no working token" "bash install-agent.sh rotate-token"
+    mint_token
+  else mint_token; fi
+  push_token
+  vmcheck --token | sed 's/^/      /' || die "the token does not work from the VM (checks above)" "bash install-agent.sh rotate-token"
   shred -u "$TOKEN_OUT" 2>/dev/null || rm -f "$TOKEN_OUT"
   ok "token works from the VM; host copy shredded"
+}
+mint_token() {
+  run_tool env TOKEN_ONLY=1 ROTATE=1 INSTALLER=1 bash "$T/pve-agent-setup.sh" || die "creating the token failed" "run bash install-agent.sh once (it sets up the user)"
+  [ -s "$TOKEN_OUT" ] || die "no new token in $TOKEN_OUT"
 }
 push_token() {
   vm 'umask 077; mkdir -p ~/.config/labagent && cat > ~/.config/labagent/token.new && mv ~/.config/labagent/token.new ~/.config/labagent/token' \
     < "$TOKEN_OUT" || die "copying the token to the VM failed" "the new token is still in $TOKEN_OUT; re-run"
   info "token copied over ssh (never shown)"
 }
-

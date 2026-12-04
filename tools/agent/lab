@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # lab: start the homelab agent (Claude Code in ~/lab, its runbook, guard hook and tools). Extra args go to claude,
-# e.g. `lab "install n8n"`, `lab --continue`, `lab --new` (another chat), `lab --codex` (Codex as read-only advisor). No claude.ai connectors (Spotify, Docs …) and no API keys.
+# e.g. `lab "install n8n"`, `lab --continue`, `lab --new` (another chat), `lab --codex` (Codex as read-only advisor). No claude.ai connectors (Spotify, Docs …); sign-in as the setup chose (subscription, or an API key).
 # Codex-only setups (agent.conf PRIMARY=codex): `lab` opens Codex as the agent, with the sandbox the setup chose.
 # Runs inside tmux session "lab": closing the terminal leaves the agent working; `lab` again reconnects.
 # Leave it running: Ctrl+b then d.
@@ -10,7 +10,7 @@ cd "$HOME/lab"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
 # `lab --b64 <base64>`: request sent from the Proxmox host's `lab` (quoting-safe over ssh)
-AI=both PRIMARY=claude PERMS=guarded
+AI=both PRIMARY=claude PERMS=guarded AUTH=subscription
 [ -r "$HOME/.config/labagent/agent.conf" ] && . "$HOME/.config/labagent/agent.conf"
 if [ "${1:-}" = --b64 ]; then set -- "$(printf '%s' "${2:-}" | base64 -d)"; [ -n "$1" ] || set --; fi
 # `lab --new ["request"]`: a second (third …) chat next to the running one, as its own tmux window
@@ -48,8 +48,9 @@ if [ -z "${TMUX:-}" ] && [ "${LAB_NO_TMUX:-}" != 1 ] && command -v tmux >/dev/nu
   # destroy-unattached only once attached (set earlier, tmux would remove the view before we get there)
   exec tmux attach-session -t "=$V" \; set-option -t "=$V" destroy-unattached on
 fi
-if [ "$CODEX" != 0 ]; then   # subscription only: no API key may switch it to API billing
+if [ "$CODEX" != 0 ]; then   # no API key from the environment may change the billing the setup chose
   unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY
+  LM=chatgpt; [ "$AUTH" != apikey ] || LM=api   # the setup's sign-in: ChatGPT subscription, or the API key stored by codex login
   if [ "$CODEX" = main ]; then   # Codex is the agent: no guard hook exists for it, so its sandbox is the limit
     case "$PERMS" in
       full)     M=(-s danger-full-access -a never);;
@@ -57,11 +58,11 @@ if [ "$CODEX" != 0 ]; then   # subscription only: no API key may switch it to AP
       ask)      M=(-s workspace-write -a on-request);;          # network, ssh, writes outside ~/lab: asks
       *)        M=(-s read-only -a on-request);;
     esac
-    exec codex "${M[@]}" -c model_provider=openai -c forced_login_method=chatgpt "$@"
+    exec codex "${M[@]}" -c model_provider=openai -c forced_login_method="$LM" "$@"
   fi
   # advisor only: read-only sandbox, never asks. Its shell is outside the guard hook (Codex hooks cannot ask the
   # owner and fail open), so it reads and suggests; Claude (`lab`) makes changes, under the guard.
-  exec codex -s read-only -a never -c model_provider=openai -c forced_login_method=chatgpt "$@"
+  exec codex -s read-only -a never -c model_provider=openai -c forced_login_method="$LM" "$@"
 fi
 [ "${LAB_NO_TMUX:-}" = 1 ] && [ -n "${TMUX:-}" ] || exec claude --mcp-config '{"mcpServers": {}}' --strict-mcp-config "$@"
 # inside tmux: if claude stops with an error (bad option, nothing to continue …) keep the message on screen,

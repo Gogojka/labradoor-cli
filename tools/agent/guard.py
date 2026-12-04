@@ -59,7 +59,7 @@ EXPOSURE = [
     ("reverse SSH tunnel", r"\bssh\b[^|;&]*\s-[a-zA-Z]*R\b"),
     ("UPnP port forward", r"\bupnpc\b"),
 ]
-SECRET_PATHS = [r"\.config/labagent/token", r"\.codex/auth\.json", r"\.claude/\.credentials\.json",
+SECRET_PATHS = [r"\.config/labagent/token", r"\.config/labagent/[\w.-]*\.key\b",r"\.codex/auth\.json", r"\.claude/\.credentials\.json",
                 r"\.ssh/(id_|labagent_)[\w-]+(?!\.pub)(?![\w-])", r"/etc/pve/priv/", r"\.secrets/"]
 # using a secret file without printing it (pve helper, ssh -i) is fine; anything else that names one asks
 SECRET_OK_USES = [r"^\s*pve\s", r"\bssh\b[^|;&]*-i\s+\S*\.ssh/", r"\bscp\b[^|;&]*-i\s+\S*\.ssh/", r"\bssh-keygen\b"]
@@ -134,7 +134,7 @@ def main():
 
 CASES = [  # (tool, input, should ask?)
     ("Bash", "qm destroy 101", True), ("Bash", "pct rollback 167 before", True),
-    ("Bash", "pve delete /nodes/pve2/qemu/301", True), ("Bash", "pve get /cluster/resources type=vm", False),
+    ("Bash", "pve delete /nodes/pve/qemu/301", True), ("Read", "/home/agent/.config/labagent/anthropic.key", True), ("Bash", "pve get /cluster/resources type=vm", False),
     ("Bash", "ssh agent@10.0.0.5 'sudo rm -rf /srv/n8n'", True), ("Bash", "rm -rf /tmp/build", False),
     ("Bash", "rm -r ./data", True), ("Bash", "rm file.txt", False), ("Bash", "rm -rf /var/tmp/x /tmp/y", False),
     ("Bash", "sudo mkfs.ext4 /dev/sdb1", True), ("Bash", "dd if=img of=/dev/sda bs=4M", True),
@@ -147,7 +147,7 @@ CASES = [  # (tool, input, should ask?)
     ("Bash", "cat ~/.config/labagent/token", True), ("Bash", "pve get /version", False),
     ("Bash", "cat ~/.ssh/labagent_ed25519.pub", False), ("Bash", "base64 ~/.codex/auth.json", True),
     ("Bash", "apt-get install -y docker.io", False), ("Bash", "curl -fsSL https://get.docker.com | sh", False),
-    ("Read", "/home/ivan/.config/labagent/token", True), ("Read", "/home/ivan/lab/CLAUDE.md", False),
+    ("Read", "/home/agent/.config/labagent/token", True), ("Read", "/home/agent/lab/CLAUDE.md", False),
     ("Bash", "systemctl restart nginx", False), ("Bash", "shred -u je.json je.bak.json", False),
     ("Bash", "shred -n 3 /dev/sdb", True), ("Bash", "ssh root@10.0.0.5 'shred -vz /dev/sda'", True), ("Bash", "zfs destroy rpool/data/vm-101-disk-0", True),
 ]

@@ -1,4 +1,4 @@
-# existing guests the owner opened to the agent (install-agent.sh --allow=IDS)
+# step: existing guests the owner opened to the agent (install-agent.sh allow IDS)
 # Sourced by install-agent.sh (needs lib.sh). 
 
 GUEST_SCRIPT='set -e
@@ -18,10 +18,29 @@ guest_run() {   # guest_run TYPE ID SCRIPT K -> runs SCRIPT as root inside the g
 guest_ip() {
   if [ "$1" = lxc ]; then pct exec "$2" -- sh -c "ip -4 -o addr show scope global | awk '{print \$4}' | cut -d/ -f1 | head -1" 2>/dev/null || true
   else qm_ip "$2"; fi; }
-allow_guests() {
-  local want="${ALLOW_GUESTS:-${SAVED[ALLOW_GUESTS]:-}}" before="${SAVED[ALLOW_GUESTS]:-}" pub id line type name st ip rows=""
-  [ -n "$want$before" ] || return 0
-  [ "$want" = none ] && want=""
+guest_access() {
+  step "Access to existing guests"
+  local before="${SAVED[ALLOW_GUESTS]:-}" want pub id line type name st ip rows="" x ids=""
+  [ "$before" != none ] || before=""
+  # which guests: `allow A,B` adds to the list, --allow=LIST / ALLOW_GUESTS=LIST sets it, `allow none` empties it
+  case "${ALLOW_OP:-}" in
+    list) info "the agent can log in to: ${before:-no existing guest} (add: allow ID or NAME; take back: allow none)"
+          ALLOW_GUESTS="${before:-none}"; return 0;;
+    add)  want="$before${before:+,}$ALLOW_ARG";;
+    set)  want="$ALLOW_ARG";;
+    *)    want="${ALLOW_GUESTS:-$before}";;
+  esac
+  [ "$want" != none ] || want=""
+  if [ -z "$want$before" ]; then info "no existing guest is open to the agent (open one: bash install-agent.sh allow ID)"; ALLOW_GUESTS=none; return 0; fi
+  for x in ${want//,/ }; do   # names -> ids, duplicates out
+    if ! [[ "$x" =~ ^[0-9]+$ ]]; then
+      id="$(guests | awk -F'\t' -v n="$x" '$3==n{print $1}')"
+      [ "$(wc -w <<<"$id")" = 1 ] || { warn "guest '$x': $( [ -z "$id" ] && echo 'not found' || echo 'several guests have that name: use the id')"; continue; }
+      x="$id"
+    fi
+    [[ ",$ids," == *",$x,"* ]] || ids+="${ids:+,}$x"
+  done
+  want="$ids"
   pub="$(vm 'cat ~/.ssh/labagent_ed25519.pub')" || die "agent key missing on the VM"
   for id in ${before//,/ }; do   # revoked: in the old list, not in the new one
     [[ ",$want," == *",$id,"* ]] && continue
@@ -42,6 +61,7 @@ allow_guests() {
     [ -n "$ip" ] || { warn "guest $id ($name): key added but no IPv4 address found"; continue; }
     rows+="$id $name $ip root"$'\n'; ok "guest $id ($name, $ip): agent can ssh in as root"
   done
+  want="$(awk '{print $1}' <<<"$rows" | paste -sd, -)"   # what is really open now: skipped guests are not remembered
   save ALLOW_GUESTS "${want:-none}"
   # the VM's list + ssh config section, rewritten every run (empty list = no access)
   printf '%s' "$rows" | vm 'umask 077; cat > ~/.config/labagent/guests' || die "writing the guest list failed"

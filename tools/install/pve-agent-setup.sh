@@ -28,6 +28,10 @@ if [ "${PVEVER:-0}" -ge 9 ]; then PRIVS="$PRIVS VM.GuestAgent.Audit"; else PRIVS
 
 exists() { pvesh get "$1" >/dev/null 2>&1; }
 MARK="Labradoor AI agent (token only, no password)"
+# TOKEN_ONLY=1 (install-agent.sh rotate-token): nothing but the token below is touched.
+if [ "${TOKEN_ONLY:-0}" = 1 ]; then
+  exists "/access/users/$USER" || { echo "user $USER does not exist yet: run install-agent.sh first"; exit 1; }
+else
 # Never adopt names that already exist for something else.
 if exists "/access/users/$USER"; then
   [ "$(pvesh get "/access/users/$USER" --output-format json | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{comment} // ""')" = "$MARK" ] \
@@ -66,6 +70,7 @@ pveum acl modify "/storage/$STORAGE" --users "$USER" --roles PVEDatastoreUser
 if [ "${PVEVER:-0}" -ge 8 ]; then
   pveum acl modify "/sdn/zones/localnetwork/$BRIDGE" --users "$USER" --roles PVESDNUser
 fi
+fi   # TOKEN_ONLY
 
 if [ "${ROTATE:-0}" = 1 ] && exists "/access/users/$USER/token/$TOKEN"; then
   echo "rotating token $USER!$TOKEN"; pveum user token remove "$USER" "$TOKEN"
