@@ -29,7 +29,7 @@ t_c_update() { installed || return 1
   has calls "UPDATE=1 CLIS=both bash" && has out "CLIs on VM 200: Claude Code 2.1.326, Codex 0.164.0" && only tar_-xzf vm-install-clis.sh; }
 t_c_allow() { installed || return 1
   run allow 0 MODE_ARG="allow 167" || return 1
-  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && has fix/guests-file "167 media 192.168.1.167 root" \
+  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && has fix/guests-file "167 media 10.20.30.167 root" \
     && has state/install.conf "ALLOW_GUESTS=167" && hasnt state/install.conf "ALLOW_GUESTS=167," && has out "[4/4] Access to existing guests" && has out "guest access: 167." && only pct_exec || return 1
   : > "$D/calls"; run allow 0 MODE_ARG="allow downloads" || return 1          # a second guest, by name: added, 167 stays
   has state/install.conf "ALLOW_GUESTS=167,168" && has fix/guests-file "168 downloads" && has fix/guests-file "167 media" || return 1
@@ -147,7 +147,7 @@ for t in enter cautious lookonly minimal again codex_readonly claude_ask both_co
 # ===== Labradoor module link (extra "labradoor") =====
 t_l_link() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module"
   run link 0 || return 1
-  has calls "pct exec 100 -- lab-admin keygen agent" && hasnt calls "--force" && has calls "pct exec 100 -- lab-admin config agent url=http://192.168.1.203:8377" \
+  has calls "pct exec 100 -- lab-admin keygen agent" && hasnt calls "--force" && has calls "pct exec 100 -- lab-admin config agent url=http://10.20.30.203:8377" \
     && has calls "pct exec 100 -- systemctl restart lab" && [ "$(wc -c < "$D/fix/module-key")" = 65 ] && hasnt out "0000000007" \
     && hasnt state/install.log "0000000007" && hasnt calls "0000000007" && has out "shows the agent" || return 1
   has calls "pct exec 100 -- lab-admin keygen agent (umask 0022)" || return 1   # never the installer's own 077 in the container

@@ -25,10 +25,10 @@ EOF
   cat > "$B/ip" <<'EOF'
 #!/bin/bash
 case "$*" in
-  "-4 route show default") echo "default via 192.168.1.1 dev vmbr0 proto kernel onlink";;
+  "-4 route show default") echo "default via 10.20.30.1 dev vmbr0 proto kernel onlink";;
   "-o link show type bridge") echo "5: vmbr0: <BROADCAST,MULTICAST,UP> mtu 1500";;
   "link show vmbr0") echo "5: vmbr0: <UP>";;
-  "-4 -o addr show dev vmbr0") echo "5: vmbr0    inet 192.168.1.16/24 brd 192.168.1.255 scope global vmbr0";;
+  "-4 -o addr show dev vmbr0") echo "5: vmbr0    inet 10.20.30.16/24 brd 10.20.30.255 scope global vmbr0";;
   neigh*) ;;
   *) exit 1;;
 esac
@@ -71,7 +71,7 @@ case "$1" in
   list) echo "VMID Status Lock Name"; [ ! -f "$FIX/labradoor-ct" ] || echo "100 running labradoor";;
   config) [ "$2" = 100 ] && [ -f "$FIX/labradoor-ct" ] && echo "tags: labradoor";;
   exec) case "$*" in
-    *"ip -4 -o addr"*) echo "192.168.1.$2";;
+    *"ip -4 -o addr"*) echo "10.20.30.$2";;
     *"lab-admin modules"*) [ ! -f "$FIX/labradoor-module" ] || echo "agent          AI agent                   1 routes  -   v2 NEEDS SETUP: url";;
     *"lab-admin keygen agent"*) touch "$FIX/ct-key"; printf '%064d\n' 7;;
     *"test -s /etc/lab/keys/agent.key"*) [ -f "$FIX/ct-key" ];;
@@ -91,7 +91,7 @@ for a; do :; done; grep -qx "$a" "$FIX/ping-used" 2>/dev/null
 EOF
   cat > "$B/openssl" <<'EOF'
 #!/bin/bash
-echo "X509v3 Subject Alternative Name: "; echo "    IP Address:127.0.0.1, IP Address:192.168.1.16, DNS:pve, DNS:pve.lan, DNS:localhost"
+echo "X509v3 Subject Alternative Name: "; echo "    IP Address:127.0.0.1, IP Address:10.20.30.16, DNS:pve, DNS:pve.lan, DNS:localhost"
 EOF
   cat > "$B/shred" <<'EOF'
 #!/bin/bash
@@ -181,43 +181,43 @@ t_reuse() {
       '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve"}' > "$D/fix/resources.json"
   printf 'name: labradoor-agent\nciuser: alice\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
   printf 'name: debian13-template\ntemplate: 1\n' > "$D/fix/qm-9000.conf"
-  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"; touch "$D/fix/token-ok" "$D/fix/pve-token-exists" "$D/fix/need-key"
+  guestjson 10.20.30.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"; touch "$D/fix/token-ok" "$D/fix/pve-token-exists" "$D/fix/need-key"
   run reuse 0 || return 1
   has calls "pve-make-template.sh VMID=9000 REBUILD=1" && hasnt calls "pve-create-agent-vm.sh" \
-    && has calls "ssh alice@192.168.1.203" && hasnt calls "ROTATE=1" && has state/install.conf "AGENT_VMID=200" \
+    && has calls "ssh alice@10.20.30.203" && hasnt calls "ROTATE=1" && has state/install.conf "AGENT_VMID=200" \
     && has state/install.conf "AGENT_USER=alice" && has out "existing token on the VM works (kept)" \
-    && has calls "qm guest exec 200" && hasnt calls "qm start" && has lab "alice@192.168.1.203" \
+    && has calls "qm guest exec 200" && hasnt calls "qm start" && has lab "alice@10.20.30.203" \
     && has calls "--comment labradoor-agent: agent VM 200 --vmid 200" && has calls "--comment labradoor-agent: pool agent --pool agent" \
     && has calls "keep-last=3"
 }
 
 # ---- fresh host, static IP: template 9000 built, VM at nextid, token pushed and host copy removed
 t_fresh() {
-  res "${EXISTING[@]}" > "$D/fix/resources.json"; guestjson 192.168.1.50 > "$D/fix/guest-new.json"; echo bbbb-2222 > "$D/fix/vm-uuid"
-  run fresh 0 AGENT_IP=192.168.1.50 || return 1
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; guestjson 10.20.30.50 > "$D/fix/guest-new.json"; echo bbbb-2222 > "$D/fix/vm-uuid"
+  run fresh 0 AGENT_IP=10.20.30.50 || return 1
   has calls "pve-make-template.sh VMID=9000 REBUILD= " \
-    && has calls "pve-create-agent-vm.sh VMID=100 REBUILD= ROTATE= TOKEN_ONLY= ACCESS= IPCFG=ip=192.168.1.50/24,gw=192.168.1.1 CIUSER=agent STORAGE=local-lvm BRIDGE=vmbr0 SNIP=local" \
+    && has calls "pve-create-agent-vm.sh VMID=100 REBUILD= ROTATE= TOKEN_ONLY= ACCESS= IPCFG=ip=10.20.30.50/24,gw=10.20.30.1 CIUSER=agent STORAGE=local-lvm BRIDGE=vmbr0 SNIP=local" \
     && has fix/pushed-token "labagent@pve!lab=secret" && [ ! -e "$D/fix/new-token" ] && hasnt state/install.log "=secret"
 }
 
 # ---- static IP already configured on CT 167: abort before creating anything
 t_ipconflict() {
-  res "${EXISTING[@]}" > "$D/fix/resources.json"; echo "net0: name=eth0,bridge=vmbr0,ip=192.168.1.167/24" > "$D/etc/nodes/pve/lxc/167.conf"
-  run ipconflict 1 AGENT_IP=192.168.1.167/24 || return 1
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; echo "net0: name=eth0,bridge=vmbr0,ip=10.20.30.167/24" > "$D/etc/nodes/pve/lxc/167.conf"
+  run ipconflict 1 AGENT_IP=10.20.30.167/24 || return 1
   has out "is configured on another guest (167.conf" && hasnt calls "pve-create-agent-vm.sh"
 }
 
 # ---- static IP answering ping: abort
 t_ipalive() {
-  res "${EXISTING[@]}" > "$D/fix/resources.json"; echo 192.168.1.77 > "$D/fix/ping-used"
-  run ipalive 1 AGENT_IP=192.168.1.77 || return 1
+  res "${EXISTING[@]}" > "$D/fix/resources.json"; echo 10.20.30.77 > "$D/fix/ping-used"
+  run ipalive 1 AGENT_IP=10.20.30.77 || return 1
   has out "already answers on the network" && hasnt calls "pve-create-agent-vm.sh"
 }
 
 # ---- VMID 9000 belongs to someone else: template goes to 9001, 9000 untouched
 t_tplconflict() {
   res "${EXISTING[@]}" '{"vmid":9000,"type":"qemu","name":"windows","node":"pve"}' > "$D/fix/resources.json"
-  printf 'name: windows\n' > "$D/fix/qm-9000.conf"; guestjson 192.168.1.60 > "$D/fix/guest-new.json"; echo cccc > "$D/fix/vm-uuid"
+  printf 'name: windows\n' > "$D/fix/qm-9000.conf"; guestjson 10.20.30.60 > "$D/fix/guest-new.json"; echo cccc > "$D/fix/vm-uuid"
   run tplconflict 0 || return 1
   has calls "pve-make-template.sh VMID=9001" && hasnt calls "pve-make-template.sh VMID=9000" && has state/install.conf "TEMPLATE_VMID=9001"
 }
@@ -235,7 +235,7 @@ t_wrongmachine() {
       '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve"}' > "$D/fix/resources.json"
   printf 'name: labradoor-agent\nciuser: alice\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
   printf 'name: debian13-template\ntemplate: 1\ncicustom: vendor=local:snippets/agent-vendor.yaml\n' > "$D/fix/qm-9000.conf"
-  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo ffff-9999 > "$D/fix/vm-uuid"
+  guestjson 10.20.30.203 > "$D/fix/guest-200.json"; echo ffff-9999 > "$D/fix/vm-uuid"
   run wrongmachine 1 || return 1
   has out "is not VM 200" && hasnt calls "tar -xzf" && has out "template 9000 exists (reused)"
 }
@@ -246,7 +246,7 @@ t_rotate() {
       '{"vmid":9000,"type":"qemu","name":"debian13-template","template":1,"pool":"agent","node":"pve"}' > "$D/fix/resources.json"
   printf 'name: labradoor-agent\nciuser: alice\nsmbios1: uuid=AAAA-1111\n' > "$D/fix/qm-200.conf"
   printf 'name: debian13-template\ntemplate: 1\ncicustom: vendor=local:snippets/agent-vendor.yaml\n' > "$D/fix/qm-9000.conf"
-  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"
+  guestjson 10.20.30.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"
   touch "$D/fix/pve-token-exists"   # token exists in Proxmox, but the VM has no working copy
   run rotate 0 || return 1
   has calls "ROTATE=1" && has fix/pushed-token "labagent@pve!lab=secret" && [ ! -e "$D/fix/new-token" ]
@@ -275,9 +275,9 @@ t_checkmode() {
 # ---- run in the agent VM (no pveversion, not root): clear message naming the Proxmox host, nothing written
 t_onvm() {
   rm -f "$D/bin/pveversion"; printf '#!/bin/bash\n[ "$1" = -u ] && { echo 1000; exit; }; exec /usr/bin/id "$@"\n' > "$D/bin/id"
-  mkdir -p "$D/home/.config/labagent"; echo "PVE_URL=https://192.168.1.16:8006" > "$D/home/.config/labagent/env"
+  mkdir -p "$D/home/.config/labagent"; echo "PVE_URL=https://10.20.30.16:8006" > "$D/home/.config/labagent/env"
   run onvm 1 HOME="$D/home" || return 1
-  has out "runs on the Proxmox VE host" && has out "It looks like the agent VM" && has out "ssh root@192.168.1.16" \
+  has out "runs on the Proxmox VE host" && has out "It looks like the agent VM" && has out "ssh root@10.20.30.16" \
     && [ ! -d "$D/state" ]
 }
 
@@ -292,12 +292,12 @@ smbios1: uuid=AAAA-1111
 template: 1
 cicustom: vendor=local:snippets/agent-vendor.yaml
 ' > "$D/fix/qm-9000.conf"
-  guestjson 192.168.1.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"; touch "$D/fix/token-ok" "$D/fix/pve-token-exists"
+  guestjson 10.20.30.203 > "$D/fix/guest-200.json"; echo aaaa-1111 > "$D/fix/vm-uuid"; touch "$D/fix/token-ok" "$D/fix/pve-token-exists"
 }
 t_allow() {
   reuse_fixture
   run allow 0 ALLOW_GUESTS=167 || return 1
-  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && hasnt calls "pct exec 168"     && has fix/guests-file "167 media 192.168.1.167 root" && has fix/ssh-guests "167 media 192.168.1.167 root"     && has state/install.conf "ALLOW_GUESTS=167" && has calls "--comment labradoor-agent: Labradoor CT 100 --vmid 100"
+  has calls "pct exec 167 -- env K=ssh-ed25519 AAAAtest labagent@vm sh -c" && hasnt calls "pct exec 168"     && has fix/guests-file "167 media 10.20.30.167 root" && has fix/ssh-guests "167 media 10.20.30.167 root"     && has state/install.conf "ALLOW_GUESTS=167" && has calls "--comment labradoor-agent: Labradoor CT 100 --vmid 100"
 }
 # ---- narrowing the list revokes the dropped guest; the agent VM itself is never opened
 t_revoke() {
@@ -309,12 +309,12 @@ t_revoke() {
 # ---- static range for guests: accepted and written to the VM env
 t_guestips() {
   reuse_fixture
-  run guestips 0 GUEST_IPS=192.168.1.200-192.168.1.249 || return 1
-  has state/install.conf "GUEST_IPS=192.168.1.200-192.168.1.249"
+  run guestips 0 GUEST_IPS=10.20.30.200-10.20.30.249 || return 1
+  has state/install.conf "GUEST_IPS=10.20.30.200-10.20.30.249"
 }
 t_guestips_bad() {
   reuse_fixture
-  run guestips_bad 1 GUEST_IPS=192.168.1.200-192.168.2.9 || return 1
+  run guestips_bad 1 GUEST_IPS=10.20.30.200-10.20.31.9 || return 1
   has out "is not a range like"
 }
 # ---- a host whose only storage is the directory storage "local" (Proxmox installed on plain Debian): it is used
@@ -346,7 +346,7 @@ scenario reuse t_reuse
 t_quick() {
   reuse_fixture
   run quick 0 MODE_ARG=quick LABAGENT_REEXEC=1 || return 1   # no git pull in tests
-  has out "scripts and lab updated on VM 200" && has out "[5/5]" && hasnt out "[6/" && hasnt calls "pve-agent-setup.sh" && hasnt calls "pve-make-template.sh"     && hasnt calls "vm-install-clis.sh" && has calls "setup.sh" && has calls "loginctl enable-linger alice" && has lab "alice@192.168.1.203"     && has lab "1000l" && has lab "stty sane"     && hasnt calls "/cluster/backup"
+  has out "scripts and lab updated on VM 200" && has out "[5/5]" && hasnt out "[6/" && hasnt calls "pve-agent-setup.sh" && hasnt calls "pve-make-template.sh"     && hasnt calls "vm-install-clis.sh" && has calls "setup.sh" && has calls "loginctl enable-linger alice" && has lab "alice@10.20.30.203"     && has lab "1000l" && has lab "stty sane"     && hasnt calls "/cluster/backup"
 }
 scenario quick t_quick
 scenario fresh t_fresh
