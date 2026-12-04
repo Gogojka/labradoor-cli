@@ -48,6 +48,9 @@ IP="$STATIC"; [ -n "$IP" ] || for _ in $(seq 1 90); do
     '[.data.result[]?|select(.name!="lo")|."ip-addresses"[]?|select(."ip-address-type"=="ipv4")|."ip-address"]|first // empty' 2>/dev/null || true)"
   [ -n "$IP" ] && break; sleep 4; done
 [ -n "$IP" ] || { echo "VM $ID started but no address after 6 min (check: pve get $N/qemu/$ID/status/current)" >&2; echo "$ID"; exit 1; }
+# A static address was proved free above (in no guest's config, no answer to ping), so a host key remembered for it
+# belongs to a guest that is gone: forget it, or ssh refuses the new VM ("host identification has changed").
+[ -z "$STATIC" ] || ssh-keygen -R "$STATIC" >/dev/null 2>&1 || true
 for _ in $(seq 1 30); do
   if ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new "agent@$IP" true 2>/dev/null; then echo "$ID $IP"; exit 0; fi
   sleep 4; done

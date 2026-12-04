@@ -7,7 +7,7 @@ Asks the owner first (permissionDecision "ask") for:
   3. reading or printing credentials
 Everything else passes untouched (the hook prints nothing). A command wrapped in ssh/sudo/bash -c is checked as a
 whole string, so `ssh host 'rm -rf /srv'` is caught too. This is a pattern list, not a sandbox: the hard limits are
-the Proxmox token's rights and the credentials the agent does not have (docs/cli-providers-plan.md).
+the Proxmox token's rights and the credentials the agent does not have (docs/agent.md).
 
   python3 guard.py < hook-input.json      (how Claude Code calls it)
   python3 guard.py --selftest             (runs the cases at the bottom)

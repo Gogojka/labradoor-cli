@@ -73,7 +73,10 @@ case "$1" in
   exec) case "$*" in
     *"ip -4 -o addr"*) echo "192.168.1.$2";;
     *"lab-admin modules"*) [ ! -f "$FIX/labradoor-module" ] || echo "agent          AI agent                   1 routes  -   v2 NEEDS SETUP: url";;
-    *"lab-admin keygen agent"*) printf '%064d\n' 7;;
+    *"lab-admin keygen agent"*) touch "$FIX/ct-key"; printf '%064d\n' 7;;
+    *"test -s /etc/lab/keys/agent.key"*) [ -f "$FIX/ct-key" ];;
+    *"cat /etc/lab/keys/agent.key"*) printf '%064d\n' 7;;
+    *"python3 -I -"*) cat > /dev/null; echo "${STATUS_CODE:-200}";;
     *"lab-admin config agent url="*) : ;;
     *"lab-admin config agent"*) echo "url                  url     required (default None)";;
     *sha256sum*) echo "ct-hash -";;

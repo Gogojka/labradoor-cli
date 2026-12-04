@@ -141,16 +141,20 @@ for t in enter cautious lookonly minimal again codex_readonly claude_ask both_co
 # ===== Labradoor module link (extra "labradoor") =====
 t_l_link() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module"
   run link 0 || return 1
-  has calls "pct exec 100 -- lab-admin keygen agent --force" && has calls "pct exec 100 -- lab-admin config agent url=http://192.168.1.203:8377" \
+  has calls "pct exec 100 -- lab-admin keygen agent" && hasnt calls "--force" && has calls "pct exec 100 -- lab-admin config agent url=http://192.168.1.203:8377" \
     && has calls "pct exec 100 -- systemctl restart lab" && [ "$(wc -c < "$D/fix/module-key")" = 65 ] && hasnt out "0000000007" \
-    && hasnt state/install.log "0000000007" && has out "shows the agent"; }
+    && hasnt state/install.log "0000000007" && hasnt calls "0000000007" && has out "shows the agent" || return 1
+  : > "$D/calls"; run again 0 || return 1          # a second run keeps the existing key
+  hasnt calls "lab-admin keygen" && has out "shows the agent"; }
+t_l_refused() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module"   # the VM refuses the signed request: said, not hidden
+  run link 0 STATUS_CODE=401 || return 1; has out "refuses container 100's signed request (401)"; }
 t_l_oldrelease() { reuse_fixture; touch "$D/fix/labradoor-ct"   # a Labradoor without the module: left alone
   run link 0 || return 1
   has out "has no module 'agent'" && hasnt calls "lab-admin keygen" && hasnt calls "systemctl restart lab"; }
 t_l_none() { reuse_fixture; run link 0 || return 1; has out "no running Labradoor container" && hasnt calls "lab-admin"; }
 t_l_off() { reuse_fixture; touch "$D/fix/labradoor-ct" "$D/fix/labradoor-module"
   run link 0 FEATURES=problemlog || return 1; has out "extra 'labradoor' is off" && hasnt calls "lab-admin"; }
-for t in link oldrelease none off; do scenario "labradoor_$t" "t_l_$t"; done
+for t in link refused oldrelease none off; do scenario "labradoor_$t" "t_l_$t"; done
 
 # ===== extras: the real tools/agent/setup.sh in a throw-away home, each extra alone, all of them, none =====
 setup_run() {   # setup_run "KEY=value ..." -> runs setup.sh with that agent.conf; systemctl is a stub (no user session)
@@ -192,5 +196,5 @@ t_x_off_again() { local h="$D/home"   # an extra switched off later is removed a
 for t in each modes off_again; do scenario "extras_$t" "t_x_$t"; done
 
 # ===== the status page of the Labradoor extra: signed requests only =====
-t_s_status() { ( cd "$REPO" && python3 -m unittest -q tools/dev/test_status.py ) > "$D/out" 2>&1 || { tail -15 "$D/out" | sed 's/^/    | /'; return 1; }; }
+t_s_status() { ( cd "$REPO" && python3 -m unittest -q tests.test_agent ) > "$D/out" 2>&1 || { tail -15 "$D/out" | sed 's/^/    | /'; return 1; }; }
 scenario status_service t_s_status
