@@ -408,7 +408,7 @@ if [ "$TRUST_MODULES" != 1 ] && [ "$FRESH" = 1 ] && [ -n "$TTY" ]; then
   case "$ans" in y|Y|yes|YES) TRUST_MODULES=1 ;; esac
 fi
 if [ "$TRUST_MODULES" = 1 ]; then
-  in_ct lab-admin publisher add /etc/lab/release.pub --name labradoor >/dev/null || die "could not add the publisher labradoor"
+  in_ct lab-admin publisher add /etc/lab/release.pub --name labradoor --yes >/dev/null || die "could not add the publisher labradoor"
   say "trusted module publisher: labradoor"
 fi
 in_ct systemctl restart lab
