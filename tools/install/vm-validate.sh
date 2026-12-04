@@ -4,11 +4,13 @@
 #   bash vm-validate.sh --token    Proxmox API, TLS and token rights only
 #   bash vm-validate.sh --claude   Claude Code logged in with a subscription (one tiny prompt)
 #   bash vm-validate.sh --codex    Codex logged in with ChatGPT
+#   bash vm-validate.sh --all --no-signin   everything except the sign-in itself and what needs it (test hosts where
+#                                  nobody can log in; install-agent.sh passes it when LABAGENT_NO_SIGNIN=1)
 # Exit 0 when nothing FAILed.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
-MODE="${1:---all}"; FAILS=0
+MODE="${1:---all}"; FAILS=0; NOSIGNIN=0; [ "${2:-}" != --no-signin ] || NOSIGNIN=1
 AI=both AUTH=subscription PVE_ACCESS=pool FEATURES=app,advisor,designer,problemlog   # the setup's choices (written by install-agent.sh)
 [ -r "$HOME/.config/labagent/agent.conf" ] && . "$HOME/.config/labagent/agent.conf"
 ok()   { echo "  ok    $*"; }
@@ -52,7 +54,8 @@ if want --claude; then
   [ -n "$V" ] && ok "Claude Code $V" || bad "Claude Code not installed"
   jq -e '.env.DISABLE_AUTOUPDATER == "1"' ~/.claude/settings.json >/dev/null 2>&1 \
     && ok "Claude Code auto-update off" || bad "DISABLE_AUTOUPDATER not set in ~/.claude/settings.json"
-  if [ -n "$V" ]; then
+  if [ "$NOSIGNIN" = 1 ]; then warn "Claude sign-in not checked (--no-signin)"
+  elif [ -n "$V" ]; then
     E="$(mktemp)"; echo '{"mcpServers": {}}' > "$E"
     # stdin from /dev/null: over ssh, claude -p otherwise waits for piped input. stderr apart: only JSON goes to jq.
     OUT="$(env -i HOME="$HOME" PATH="$PATH" USER="$(id -un)" LANG=C.UTF-8 TERM=dumb DISABLE_AUTOUPDATER=1 \
@@ -74,13 +77,15 @@ if want --codex; then
   V="$(codex --version 2>/dev/null | awk '{print $NF}')"
   [ -n "$V" ] && ok "Codex $V" || bad "Codex not installed"
   S="$(env -i HOME="$HOME" PATH="$PATH" codex login status 2>&1 | head -2 | tr '\n' ' ')"
-  if [ "$AUTH" = apikey ]; then
+  if [ "$NOSIGNIN" = 1 ]; then warn "Codex sign-in not checked (--no-signin)"
+  elif [ "$AUTH" = apikey ]; then
     grep -qi 'api key' <<<"$S" && ok "Codex: API key login (setup: sign in with an API key)" || bad "Codex not logged in with an API key ($S)"
   else grep -qi chatgpt <<<"$S" && ok "Codex: ChatGPT login" || bad "Codex not logged in with ChatGPT ($S)"; fi
 fi
 
 if [ "$MODE" = --all ]; then
-  if [ "$AUTH" = apikey ]; then
+  if [ "$NOSIGNIN" = 1 ]; then :
+  elif [ "$AUTH" = apikey ]; then
     [ "$AI" = codex ] || { [ "$(stat -c %a "$HOME/.config/labagent/anthropic.key" 2>/dev/null)" = 600 ] && ok "API key file is private (0600)" || bad "~/.config/labagent/anthropic.key missing or not 0600"; }
   else
     env | grep -qE '^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)=' \
@@ -101,7 +106,7 @@ if [ "$MODE" = --all ]; then
   unit_ok() { systemctl --user is-active --quiet "$1" 2>/dev/null; }
   for f in ${FEATURES//,/ }; do
     case "$f" in
-      app)       if [ "$AI" != codex ] && [ "$AUTH" = subscription ]; then unit_ok lab-app.service && ok "extra app: Claude app connection running" || bad "extra app: service lab-app is not running (lab --app shows why)"; fi;;
+      app)       if [ "$AI" != codex ] && [ "$AUTH" = subscription ] && [ "$NOSIGNIN" != 1 ]; then unit_ok lab-app.service && ok "extra app: Claude app connection running" || bad "extra app: service lab-app is not running (lab --app shows why)"; fi;;
       notesgit)  unit_ok lab-autobackup.timer && ok "extra notesgit: timer on" || bad "extra notesgit: lab-autobackup.timer is not active";;
       uplink)    unit_ok uplink-monitor.timer && ok "extra uplink: timer on" || bad "extra uplink: uplink-monitor.timer is not active";;
       labradoor) if [ -r "$HOME/.config/labagent/labradoor.key" ]; then unit_ok lab-status.service && ok "extra labradoor: status service running" || bad "extra labradoor: service lab-status is not running"

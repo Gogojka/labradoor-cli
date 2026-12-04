@@ -8,6 +8,9 @@ Not needed to install it: `install-agent.sh` does that ([docs/agent.md](../../do
 | `pve-token-test.sh` | agent VM (or `install-agent.sh --full-test`) | proves the token's rights for real: create refused outside the pool, clone the template in the pool, tags after, guest agent IP, ssh, snapshot, CT with nesting; deletes every test guest |
 | `spike.sh` + `mcp_echo.py` | agent VM | CLI behaviour: stream-json events, auth source, MCP tools, resume, long tool calls, cancel, Codex sandbox and per-tool MCP approval. Re-run before bumping `tools/install/versions.env`. |
 
+On a test host where nobody can sign in (a throw-away Proxmox), `LABAGENT_NO_SIGNIN=1 bash install-agent.sh check`
+runs every check except the sign-in itself and the Claude app connection, and says so.
+
 Results land in `results/` (gitignored). The module and the status page are tested with Labradoor's own suites:
 `tests/agent_module.test.mjs`, `tests/test_agent.py`.
 

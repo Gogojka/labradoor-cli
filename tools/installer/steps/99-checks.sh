@@ -3,7 +3,7 @@
 
 validate() {
   step "Checks"
-  VALID=0; CHECK_OUT="$(vmcheck --all 2>&1)" && VALID=1
+  VALID=0; CHECK_OUT="$(vmcheck --all ${LABAGENT_NO_SIGNIN:+--no-signin} 2>&1)" && VALID=1
   say "$(sed 's/^/    /' <<<"$CHECK_OUT")"
   [ -n "${TEMPLATE_VMID:-}" ] || TEMPLATE_VMID="${SAVED[TEMPLATE_VMID]:-9000}"
   if [ "$FULLTEST" = 1 ]; then
