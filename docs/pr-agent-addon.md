@@ -66,7 +66,7 @@ Tests (no Proxmox needed):
 npm ci && npm run build
 python3 -m unittest discover -s tests          # includes tests/test_agent.py
 node tests/agent_module.test.mjs && node tests/module_isolation.test.mjs && node tests/module_abi.test.mjs
-bash tools/dev/test-installer.sh               # 58 scenarios against a fake Proxmox host
+bash tools/dev/test-installer.sh               # 60 scenarios against a fake Proxmox host
 ```
 
 For real, on a test Proxmox (it creates a template and one VM in a pool `agent`, and touches no existing guest):
@@ -87,7 +87,42 @@ or, to see the question in `install.sh`, build a release of the branch with a te
 
 ## Tested
 
-RESULTS_PLACEHOLDER
+**Your gates, with the add-on in the tree:** `npm run build`; every `tests/*.test.mjs` (incl. `module_isolation`:
+25 v2 modules, none pending, and `module_abi`); `python3 -m unittest discover -s tests`: 261 tests OK; connector
+tests OK; `deploy/make-release.sh` builds and signs a release of the branch (test key).
+
+**Installer, mocked:** `bash tools/dev/test-installer.sh`: 60 scenarios pass (every command, every wizard choice,
+sign-in by subscription and by API key, the module link, every extra alone / all / none).
+
+**End to end, on a clean Proxmox VE 9.3.1** (kernel 7.0.14-pve, installed for this test, one directory storage):
+
+1. Labradoor 0.1.0 installed with the README one-liner: worked.
+2. A fresh container from a release of this branch, `install.sh --yes --agent`: the agent installer was unpacked
+   from the verified tarball and ran; template, agent VM, token, CLIs, workspace, backup jobs, module linked
+   (`lab-admin keygen` + `config`, signed test request answered 200), `~/agent` rendered in the dashboard.
+3. Four setups, each applied with `configure` and each followed by `check` (exit 0, no output):
+
+   | setup | how | `check` |
+   |---|---|---|
+   | recommended (Claude + Codex, guarded, 5 extras, backups) | first run, `-y` | pass |
+   | Claude only + ask | `configure --preset=cautious` | pass |
+   | Codex only + read-only (Proxmox token read-only) | `AI=codex PERMS=readonly configure` | pass (after a fix, below) |
+   | minimal (no extras, no backups) | `configure --preset=minimal` | pass |
+
+4. Each command on its own: `check -v`, `quick`, `update`, `rotate-token`, `allow 100` / `allow` / `allow none`,
+   `configure` with nothing changed ("nothing changed", no step run).
+5. From inside the agent VM with its real token: stopping a guest outside the pool is refused by Proxmox (403
+   `VM.PowerMgmt`); the guard self-test passes.
+
+**Not exercised end to end:** the sign-in itself (subscription login or API key) and the Claude app connection, which
+need a person at a browser. On the test host the checks ran with `LABAGENT_NO_SIGNIN=1`, which skips exactly those
+lines and says so. Both paths are covered by the mock scenarios, and the subscription path runs daily on the
+installation this was developed on.
+
+**Bugs the end-to-end run found (all fixed, each with a mock scenario where one is possible):** no storage default on
+a host with only `local`; the installer's `umask 077` leaked into the container through `pct exec`, so the module
+key was unreadable for the gateway; read-only Proxmox access left the pool role in place; a full run that changed
+Proxmox access checked the token against the VM's old copy of the setup.
 
 ## Notes for review
 
