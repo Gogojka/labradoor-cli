@@ -3,5 +3,5 @@
 U="$HOME/.config/systemd/user/lab-app.service"
 [ -f "$U" ] || exit 0
 systemctl --user disable --now lab-app.service >/dev/null 2>&1 || true
-rm -f "$U"; systemctl --user daemon-reload 2>/dev/null || true
+rm -f "$U" "$HOME/.local/bin/lab-app-run"; systemctl --user daemon-reload 2>/dev/null || true
 echo "Claude app access removed"

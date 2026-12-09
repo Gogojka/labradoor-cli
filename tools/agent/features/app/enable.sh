@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # app: chats from the Claude app (desktop/phone). Claude Code Remote Control in ~/lab as the user service lab-app,
 # inside its own tmux server (claude wants a terminal; the first start asks two questions: `lab --app` shows them).
+# A changed APP_NAME/PERMS takes effect at the next start of the service (the unit itself does not change).
 # Needs lingering (install-agent.sh enables it as root) so it runs with nobody logged in.
 set -euo pipefail
 . "$HOME/.config/labagent/agent.conf" 2>/dev/null || true
 L="$HOME/lab"
 # Without origin's HEAD known, app sessions would commit to a generated branch instead of main.
 if git -C "$L" remote get-url origin >/dev/null 2>&1; then git -C "$L" remote set-head origin -a >/dev/null 2>&1 || true; fi
-# The app's permission mode follows the chosen permissions: edits without asking only for guarded/full.
-case "${PERMS:-guarded}" in guarded|full) PM=acceptEdits;; *) PM=default;; esac
+# The runner reads APP_NAME and PERMS (-> permission mode) at each start and continues the last chat after a restart.
+install -m 755 "$(dirname "$0")/lab-app-run" "$HOME/.local/bin/lab-app-run"
 U="$HOME/.config/systemd/user"; mkdir -p "$U"
 NEWUNIT="[Unit]
 Description=Homelab agent in the Claude app (Claude Code Remote Control, ~/lab)
@@ -19,7 +20,7 @@ Type=forking
 WorkingDirectory=%h/lab
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=DISABLE_AUTOUPDATER=1
-ExecStart=/usr/bin/tmux -L app new-session -d -s app '%h/.local/bin/claude remote-control --name ${APP_NAME:-homelab} --permission-mode $PM --spawn same-dir'
+ExecStart=/usr/bin/tmux -L app new-session -d -s app %h/.local/bin/lab-app-run
 ExecStop=/usr/bin/tmux -L app kill-server
 Restart=always
 RestartSec=30

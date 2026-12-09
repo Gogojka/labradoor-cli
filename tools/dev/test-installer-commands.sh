@@ -184,6 +184,7 @@ t_x_each() { local f h="$D/home" base="AI=both PRIMARY=claude AUTH=subscription 
       *) ! grep -q '^## Problem log' "$h/lab/CLAUDE.md" || { echo "    problem log section without the extra ($f)"; return 1; };; esac
     case ",$f," in *,uplink,*) [ -x "$h/.local/bin/uplink-monitor" ] || return 1;; *) [ ! -e "$h/.local/bin/uplink-monitor" ] || return 1;; esac
     case ",$f," in *,notesgit,*) [ -x "$h/.local/bin/lab-autobackup" ] || return 1;; *) [ ! -e "$h/.local/bin/lab-autobackup" ] || return 1;; esac
+    case ",$f," in *,app,*) [ -x "$h/.local/bin/lab-app-run" ] || { echo "    lab-app-run missing ($f)"; return 1; };; esac
   done; }
 t_x_modes() { local h="$D/home" j="import json,sys; s=json.load(open(sys.argv[1]))"
   setup_run "AI=claude PRIMARY=claude AUTH=subscription PERMS=ask SAFEGUARDS=destructive PVE_ACCESS=pool FEATURES=" || return 1

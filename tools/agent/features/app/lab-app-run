@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# lab-app-run: what service lab-app runs (inside tmux -L app). Claude Code Remote Control in ~/lab, so the owner
+# can use the agent from the Claude app. After a restart (network drop, reboot) it first tries to pick the last
+# chat up again (--continue), so the app does not get a new chat each time; only if that fails (no earlier chat,
+# or too old) it starts fresh. When it ends, systemd starts it again after 30 s.
+# Name and permission mode come from the setup (~/.config/labagent/agent.conf: APP_NAME, PERMS), read at each start,
+# so changing them needs no new unit file.
+set -uo pipefail
+cd "$HOME/lab" || exit 1
+APP_NAME=homelab PERMS=guarded
+# shellcheck disable=SC1091
+. "$HOME/.config/labagent/agent.conf" 2>/dev/null || true
+export PATH="$HOME/.local/bin:$PATH" DISABLE_AUTOUPDATER=1
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX
+# the app's permission mode follows the chosen permissions: edits without asking only for guarded/full
+case "${PERMS:-guarded}" in guarded|full) PM=acceptEdits;; *) PM=default;; esac
+ARGS=(remote-control --name "${APP_NAME:-homelab}" --permission-mode "$PM" --spawn same-dir)
+START=$(date +%s)
+claude "${ARGS[@]}" --continue
+# ran for a while: it was a real session that ended (e.g. network gave up) -> let systemd restart us (continue again)
+[ $(( $(date +%s) - START )) -lt 60 ] || exit 0
+# ended at once: nothing to continue -> start fresh
+exec claude "${ARGS[@]}"
