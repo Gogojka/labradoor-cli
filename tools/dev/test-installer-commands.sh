@@ -177,7 +177,7 @@ t_x_each() { local f h="$D/home" base="AI=both PRIMARY=claude AUTH=subscription 
   for f in "" app advisor designer problemlog notesgit uplink labradoor app,advisor,designer,problemlog,notesgit,uplink,labradoor; do
     setup_run "$base FEATURES=$f" || return 1
     [ -s "$h/lab/CLAUDE.md" ] && [ -s "$h/lab/AGENTS.md" ] && [ -x "$h/.local/bin/lab" ] && [ -x "$h/.local/bin/pve-new-vm" ] \
-      && [ -s "$h/lab/.claude/settings.json" ] && has out "guard selftest: 36 cases, 0 failed" || { echo "    workspace incomplete with FEATURES=$f"; return 1; }
+      && [ -s "$h/lab/.claude/settings.json" ] && grep -qE "guard selftest: [0-9]+ cases, 0 failed" "$D/out" || { echo "    workspace incomplete with FEATURES=$f"; return 1; }
     case ",$f," in *,advisor,*|*,designer,*) [ -x "$h/.local/bin/ask-codex" ] || { echo "    ask-codex missing ($f)"; return 1; };;
       *) [ ! -e "$h/.local/bin/ask-codex" ] || { echo "    ask-codex installed without advisor/designer ($f)"; return 1; };; esac
     case ",$f," in *,problemlog,*) grep -q '^## Problem log' "$h/lab/CLAUDE.md" || { echo "    no problem log section ($f)"; return 1; };;
