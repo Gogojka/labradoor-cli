@@ -69,7 +69,7 @@ The first run asks how you want it. **Enter takes the recommended setup**; `Cust
 | which safeguards ask | `SAFEGUARDS` | any of `destructive`, `exposure`, `secrets` |
 | Proxmox access | `PVE_ACCESS` | `pool` (its own VMs in pool `agent`) or `readonly` |
 | extras | `FEATURES` | a comma list from the table below, or empty |
-| backups | `BACKUPS`, `BACKUP_TIME`, `KEEP_BACKUPS` | `on`/`off`, `02:30`, `3` |
+| backups | `BACKUPS`, `BACKUP_TIME`, `KEEP_BACKUPS` | `on`/`off`, `02:30`, `3` (time and retention of jobs that already exist change only through `configure`; edits made in Datacenter > Backup are kept) |
 | VMIDs for the VMs it creates | `VMID_MIN`, `VMID_MAX` | `300`–`399` |
 
 Without a terminal (or with `-y`) it takes `--preset=NAME` (default `recommended`), a file of answers

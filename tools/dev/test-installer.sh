@@ -329,11 +329,12 @@ scenario guestips_bad t_guestips_bad
 # ---- backup jobs already there (by comment): not created twice
 t_backupexists() {
   reuse_fixture
-  echo '[{"comment":"labradoor-agent: agent VM 200","id":"backup-a","prune-backups":"keep-last=7"},{"comment":"labradoor-agent: pool agent","id":"backup-b","prune-backups":"keep-last=3"},{"comment":"mine","id":"x"}]' > "$D/fix/backup.json"
+  # the owner changed retention and time in Datacenter > Backup: a re-run keeps both
+  echo '[{"comment":"labradoor-agent: agent VM 200","id":"backup-a","prune-backups":"keep-last=7","schedule":"02:00"},{"comment":"labradoor-agent: pool agent","id":"backup-b","prune-backups":"keep-last=3"},{"comment":"mine","id":"x"}]' > "$D/fix/backup.json"
   run backupexists 0 || return 1
   hasnt calls "create /cluster/backup --schedule 02:30 --storage local --mode snapshot --compress zstd --prune-backups keep-last=3 --enabled 1 --comment labradoor-agent: agent" \
-    && has calls "set /cluster/backup/backup-a --prune-backups keep-last=3" && hasnt calls "set /cluster/backup/backup-b" \
-    && has out "nightly backup exists: labradoor-agent: pool agent"
+    && hasnt calls "set /cluster/backup/backup-a" && hasnt calls "set /cluster/backup/backup-b" \
+    && has out "nightly backup exists: labradoor-agent: agent VM 200" && has out "nightly backup exists: labradoor-agent: pool agent"
 }
 scenario backupexists t_backupexists
 scenario allow t_allow

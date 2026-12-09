@@ -29,10 +29,11 @@ bjob() {   # bjob COMMENT TARGET-ARGS...: create once, identified by its comment
   row="$(awk -F'\t' -v c="$c" '$1==c' <<<"$have" | head -1)"
   if [ -n "$row" ]; then
     id="$(cut -f2 <<<"$row")"; prune="$(cut -f3 <<<"$row")"; en="$(cut -f4 <<<"$row")"; sch="$(cut -f5 <<<"$row")"
-    # an existing job follows the setup: retention, time, and on again after it was switched off
-    [ "$prune" = "keep-last=$KEEP_BACKUPS" ] || set+=(--prune-backups "keep-last=$KEEP_BACKUPS")
+    # an existing job is on again after it was switched off; its retention and time change only when they were changed
+    # in `configure` (edits made in Datacenter > Backup, e.g. staggered times, survive a re-run)
+    if [ "$MODE" = configure ] && ch KEEP_BACKUPS; then [ "$prune" = "keep-last=$KEEP_BACKUPS" ] || set+=(--prune-backups "keep-last=$KEEP_BACKUPS"); fi
     [ "$en" != 0 ] || set+=(--enabled 1)
-    [ -z "$sch" ] || [ "$sch" = "$BACKUP_TIME" ] || set+=(--schedule "$BACKUP_TIME")
+    if [ "$MODE" = configure ] && ch BACKUP_TIME; then [ -z "$sch" ] || [ "$sch" = "$BACKUP_TIME" ] || set+=(--schedule "$BACKUP_TIME"); fi
     if [ -n "$id" ] && [ ${#set[@]} -gt 0 ]; then
       pvesh set "/cluster/backup/$id" "${set[@]}" >/dev/null \
         && ok "backup job updated (${set[*]}): $c" || warn "could not change the backup job: $c"
